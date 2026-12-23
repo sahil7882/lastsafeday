@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use jiff::civil::Date;
-use lastsafeday::{added, check, facts::FactsFile, output, read};
+use lastsafeday::{added, check, dates::show, demo, facts::FactsFile, output, read};
 use std::path::{Path, PathBuf};
 
 /// Finds the last safe day to act in your paperwork.
@@ -36,6 +36,8 @@ enum Command {
         #[arg(long)]
         today: Option<Date>,
     },
+    /// Try it on made-up documents. Writes to ./lastsafeday-demo and uses a fixed date.
+    Demo,
 }
 
 fn main() -> Result<()> {
@@ -61,6 +63,14 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             finish(&folder, vec![], today)
+        }
+        Command::Demo => {
+            let facts = demo::write(Path::new("."))?;
+            println!(
+                "Made-up documents, as if today were {}.\n",
+                show(demo::TODAY)
+            );
+            run_check(&facts, demo::TODAY)
         }
     }
 }

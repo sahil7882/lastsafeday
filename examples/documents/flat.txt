@@ -1,0 +1,9 @@
+Tenancy agreement
+Landlord: Example Homes Ltd
+Tenant: Alex Example
+
+Signed on 12 June 2026.
+
+The tenancy starts on 1 July 2026 for a fixed term of 12 months.
+The tenant must give two months' notice before the end of the term.
+Rent is due on the first day of every month.

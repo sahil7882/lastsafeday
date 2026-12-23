@@ -15,7 +15,7 @@ impl Folder {
     }
     fn sample(&self, name: &str) -> &Self {
         let from = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/samples")
+            .join("examples/documents")
             .join(name);
         std::fs::copy(from, self.0.join(name)).unwrap();
         self
@@ -249,4 +249,57 @@ fn schema_has_no_maps_and_no_deadline() {
     let s = lastsafeday::facts::schema().to_string();
     assert!(s.contains("obligation_id") && !s.contains("deadline_date"));
     assert!(!s.contains(r#""additionalProperties":{"#));
+}
+
+#[test]
+fn demo_gives_the_expected_answers() {
+    let f = Folder::new("demo");
+    let (ok, text) = f.run(&["demo"]);
+    assert!(ok, "{text}");
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    let load = |name: &str| -> Value {
+        serde_json::from_str(&std::fs::read_to_string(examples.join(name)).unwrap()).unwrap()
+    };
+    let (facts, expected) = (load("demo-facts.json"), load("expected.json"));
+    let documents = facts["documents"].as_array().unwrap();
+    let deadlines = expected["deadlines"].as_array().unwrap();
+    for e in deadlines {
+        let doc = documents.iter().find(|d| d["file"] == e["file"]).unwrap();
+        let (status, title) = (
+            e["status"].as_str().unwrap(),
+            doc["title"].as_str().unwrap(),
+        );
+        let result = e["result"].as_str().unwrap_or_default();
+        let found = text
+            .lines()
+            .any(|l| l.starts_with(status) && l[8..].starts_with(title) && l.ends_with(result));
+        assert!(found, "{e}\n{text}");
+    }
+    let results = text.lines().filter(|l| {
+        ["READY", "CHECK", "ANSWER"]
+            .iter()
+            .any(|s| l.starts_with(s))
+    });
+    assert_eq!(results.count(), deadlines.len(), "{text}");
+    // Every sample is covered by the facts and shipped with the program.
+    let samples = std::fs::read_dir(examples.join("documents")).unwrap();
+    for s in samples {
+        let name = s.unwrap().file_name().into_string().unwrap();
+        assert!(documents.iter().any(|d| d["file"] == *name), "{name}");
+        assert!(f.0.join("lastsafeday-demo").join(&name).exists(), "{name}");
+    }
+}
+
+#[test]
+fn demo_runs_again_but_never_overwrites_changes() {
+    let f = Folder::new("demo-again");
+    assert!(f.run(&["demo"]).0);
+    assert!(f.run(&["demo"]).0);
+    f.file("lastsafeday-demo/phone.txt", "my notes");
+    std::fs::remove_file(f.0.join("lastsafeday-demo/flat.txt")).unwrap();
+    let (ok, text) = f.run(&["demo"]);
+    assert!(!ok && text.contains("was changed"), "{text}");
+    let kept = std::fs::read_to_string(f.0.join("lastsafeday-demo/phone.txt")).unwrap();
+    assert_eq!(kept, "my notes");
+    assert!(!f.0.join("lastsafeday-demo/flat.txt").exists());
 }
