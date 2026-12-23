@@ -76,6 +76,8 @@ READY   Gym contract  cancel by 30 Dec 2026
 Report: ./lastsafeday/report.html
 ```
 
+Quotes must match the document. `lastsafeday text gym.txt` prints the text the program sees, so you can copy them.
+
 It reads PDF, Word (`.docx`) and text files. Dates from photos and scans are always CHECK.
 
 ## Privacy
