@@ -1,0 +1,12 @@
+lastsafeday contains the open-source packages below. Each licence is followed by its text.
+{{#each licenses}}
+
+================================================================================
+{{{name}}}
+
+{{#each used_by}}
+- {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} ({{{crate.repository}}}){{/if}}
+{{/each}}
+--------------------------------------------------------------------------------
+{{{text}}}
+{{/each}}

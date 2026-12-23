@@ -30,10 +30,23 @@ Nothing is ever sent for you.
 
 ## Install
 
-You need [Rust](https://rustup.rs). The first build takes a few minutes.
+Download the file for your system from the [releases page](https://github.com/sahil7882/lastsafeday/releases):
+
+| System | File |
+|---|---|
+| Windows | `lastsafeday-x86_64-pc-windows-msvc.zip` |
+| Mac with an Apple chip | `lastsafeday-aarch64-apple-darwin.tar.gz` |
+| Mac with an Intel chip | `lastsafeday-x86_64-apple-darwin.tar.gz` |
+| Linux | `lastsafeday-x86_64-unknown-linux-musl.tar.gz` |
+
+Unpack it, and move the program to a folder on your `PATH`. It isn't signed, so Windows or macOS may warn you the
+first time. To check that a file was built from this repository, use the [GitHub CLI](https://cli.github.com):
+`gh attestation verify FILE --repo sahil7882/lastsafeday`.
+
+If you have [Rust](https://rustup.rs), you can build it instead. That takes a few minutes:
 
 ```bash
-cargo install --git https://github.com/sahil7882/lastsafeday
+cargo install --locked --git https://github.com/sahil7882/lastsafeday
 ```
 
 ## Use it with Claude Code
@@ -49,6 +62,9 @@ The plugin lets Claude read your documents and write the facts, which the progra
 Then ask in your own words, such as "What do I need to cancel in ~/Documents/contracts, and by when?", or run
 `/lastsafeday:lastsafeday ~/Documents/contracts`. It needs no API key. Claude Code sends the documents it reads to
 Anthropic.
+
+In our test with Claude Sonnet on the ten made-up cases in [`examples/`](examples), all 11 deadlines were as expected
+and no wrong date was READY. That is a small test on clean documents, not proof that it's always right.
 
 ## Use it without an AI
 
