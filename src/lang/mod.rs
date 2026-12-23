@@ -1,0 +1,67 @@
+//! Finds dates and periods in text and works out what the words around each one
+//! say it means. One file per language; a language without one is always CHECK.
+
+pub mod en;
+
+use crate::dates::{Anchor, Period};
+use jiff::civil::Date;
+use std::ops::Range;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DateClass {
+    Start,
+    End,
+    TrialEnd,
+    Purchase,
+    /// Signing, issue, birth, payment and so on.
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeriodClass {
+    Notice,
+    Duration,
+    Renewal,
+    Other,
+}
+
+#[derive(Debug, Clone)]
+pub struct FoundDate {
+    pub span: Range<usize>,
+    /// More than one when day and month could be swapped.
+    pub options: Vec<Date>,
+    /// None if the words around it don't settle what it is.
+    pub class: Option<DateClass>,
+    pub cue: Range<usize>,
+}
+
+#[derive(Debug, Clone)]
+pub struct FoundPeriod {
+    pub span: Range<usize>,
+    pub period: Period,
+    pub class: Option<PeriodClass>,
+    pub cue: Range<usize>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Analysis {
+    pub dates: Vec<FoundDate>,
+    pub periods: Vec<FoundPeriod>,
+}
+
+#[derive(Debug)]
+pub struct Language {
+    pub analyze: fn(&str) -> Analysis,
+    /// Whether the words say it renews by itself, or None if they don't settle it.
+    pub auto_renews: fn(&str) -> Option<bool>,
+    pub anchor: fn(&str) -> Option<Anchor>,
+    pub mentions_receipt: fn(&str) -> bool,
+    pub mentions_method: fn(&str) -> bool,
+}
+
+pub fn language(code: &str) -> Option<&'static Language> {
+    match code.to_ascii_lowercase().split(['-', '_']).next()? {
+        "en" => Some(&en::ENGLISH),
+        _ => None,
+    }
+}

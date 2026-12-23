@@ -1,0 +1,592 @@
+//! Tests for the READY rules listed in `src/verify.rs`.
+
+use jiff::civil::{Date, date};
+use lastsafeday::check::{Action, Outcome, Status, run};
+use lastsafeday::facts::{Document, FactsFile};
+use lastsafeday::read::{Content, Source};
+use serde_json::{Value, json};
+
+const TODAY: Date = date(2026, 12, 10);
+const GYM: &str = "Gym Membership Agreement\n\nSigned on 20 February 2026.\n\n\
+The membership begins on 1 March 2026 and continues for an initial term of twelve (12) months. \
+At the end of the initial term the membership renews automatically for further periods of 12 months.\n\n\
+You may cancel by giving 60 days’ written notice before the end of the term. \
+Notice must be received by our office.";
+
+fn fact(t: &str, value: &str, unit: Option<&str>, quote: &str) -> Value {
+    json!({"obligation_id": "gym", "type": t, "value": value, "unit": unit, "quote": quote})
+}
+fn doc(file: &str, facts: Vec<Value>) -> Value {
+    json!({"file": file, "kind": "contract", "title": "Gym contract", "language": "en", "facts": facts})
+}
+fn gym_facts() -> Vec<Value> {
+    vec![
+        fact("start_date", "2026-03-01", None, "begins on 1 March 2026"),
+        fact(
+            "duration",
+            "12",
+            Some("months"),
+            "initial term of twelve (12) months",
+        ),
+        fact(
+            "notice_period",
+            "60",
+            Some("days"),
+            "60 days' written notice before the end of the term",
+        ),
+        fact(
+            "notice_anchor",
+            "end_of_term",
+            None,
+            "before the end of the term",
+        ),
+        fact(
+            "auto_renews",
+            "true",
+            None,
+            "the membership renews automatically",
+        ),
+        fact(
+            "renewal_length",
+            "12",
+            Some("months"),
+            "renews automatically for further periods of 12 months",
+        ),
+    ]
+}
+fn check_docs(docs: Vec<Value>, texts: &[(&str, &str)], today: Date) -> Vec<Outcome> {
+    let documents: Vec<Document> = docs
+        .into_iter()
+        .map(|d| serde_json::from_value(d).unwrap())
+        .collect();
+    let read = |f: &str| match texts.iter().find(|(name, _)| *name == f) {
+        Some((_, "PHOTO")) => Source {
+            content: Content::Photo,
+            paged: false,
+        },
+        Some((_, t)) => Source {
+            content: Content::Text(vec![t.to_string()]),
+            paged: false,
+        },
+        None => Source {
+            content: Content::Unreadable("missing".into()),
+            paged: false,
+        },
+    };
+    run(&FactsFile { documents }, &read, today)
+}
+fn one(docs: Vec<Value>, texts: &[(&str, &str)]) -> Outcome {
+    let mut all = check_docs(docs, texts, TODAY);
+    assert_eq!(all.len(), 1, "{all:#?}");
+    all.remove(0)
+}
+fn gym_with(i: usize, new: Value) -> Outcome {
+    let mut f = gym_facts();
+    f[i] = new;
+    one(vec![doc("gym.txt", f)], &[("gym.txt", GYM)])
+}
+/// One end date in one text.
+fn end_date(text: &str, value: &str, quote: &str) -> Outcome {
+    one(
+        vec![doc("a.txt", vec![fact("end_date", value, None, quote)])],
+        &[("a.txt", text)],
+    )
+}
+
+#[test]
+fn gym_contract_is_ready() {
+    let o = one(vec![doc("gym.txt", gym_facts())], &[("gym.txt", GYM)]);
+    assert_eq!(o.status, Status::Ready, "{o:#?}");
+    assert_eq!(
+        (o.action, o.date),
+        (Action::CancelBy, Some(date(2026, 12, 30)))
+    );
+}
+
+#[test]
+fn missed_deadline_rolls_to_the_next_term() {
+    let all = check_docs(
+        vec![doc("gym.txt", gym_facts())],
+        &[("gym.txt", GYM)],
+        date(2027, 1, 15),
+    );
+    assert_eq!(all[0].status, Status::Ready, "{all:#?}");
+    assert_eq!(all[0].date, Some(date(2027, 12, 31)));
+    assert!(
+        all[0].notes.iter().any(|n| n.contains("30 Dec 2026")),
+        "{:?}",
+        all[0].notes
+    );
+}
+
+#[test]
+fn rule_1_invented_quote_is_rejected() {
+    let o = gym_with(
+        0,
+        fact(
+            "start_date",
+            "2026-03-01",
+            None,
+            "starts from 1 March 2026 onwards",
+        ),
+    );
+    assert_eq!(o.status, Status::Check);
+    assert!(
+        o.notes.iter().any(|n| n.contains("isn't in the document")),
+        "{:?}",
+        o.notes
+    );
+}
+
+#[test]
+fn rule_1_part_of_a_number_is_not_a_match() {
+    let o = gym_with(5, fact("renewal_length", "2", Some("months"), "2 months"));
+    let used = o
+        .evidence
+        .iter()
+        .find(|e| e.label == "renewal length")
+        .unwrap();
+    assert!(!used.confirmed, "{o:#?}");
+}
+
+#[test]
+fn rule_1_ignores_layout_only() {
+    let text = "The policy ex-\npires   on\n28 February\n2027.";
+    let o = end_date(text, "2027-02-28", "The policy EXPIRES on 28 February 2027");
+    assert_eq!(o.status, Status::Ready, "{o:#?}");
+}
+
+#[test]
+fn rule_2_value_must_match_the_quote() {
+    let o = gym_with(
+        0,
+        fact("start_date", "2026-04-01", None, "begins on 1 March 2026"),
+    );
+    assert_eq!(o.status, Status::Check);
+    let o = gym_with(
+        2,
+        fact(
+            "notice_period",
+            "30",
+            Some("days"),
+            "60 days' written notice before the end of the term",
+        ),
+    );
+    assert_eq!(o.status, Status::Check);
+}
+
+#[test]
+fn rule_2_other_languages_are_check() {
+    let mut d = doc(
+        "a.txt",
+        vec![fact(
+            "end_date",
+            "2027-02-28",
+            None,
+            "expires on 28 February 2027",
+        )],
+    );
+    d["language"] = json!("de");
+    assert_eq!(
+        one(vec![d], &[("a.txt", "It expires on 28 February 2027.")]).status,
+        Status::Check
+    );
+}
+
+#[test]
+fn rule_3_signing_date_is_not_a_start_date() {
+    let o = gym_with(
+        0,
+        fact(
+            "start_date",
+            "2026-02-20",
+            None,
+            "Signed on 20 February 2026",
+        ),
+    );
+    assert_eq!(o.status, Status::Check, "{o:#?}");
+    // Even when the quote also contains the right words for another date.
+    let text = "Signed on 20 February 2026, the membership begins on 1 March 2026 for a term of 12 months.";
+    let facts = vec![
+        fact("start_date", "2026-02-20", None, text),
+        fact("duration", "12", Some("months"), "for a term of 12 months"),
+    ];
+    assert_eq!(
+        one(vec![doc("a.txt", facts)], &[("a.txt", text)]).status,
+        Status::Check
+    );
+}
+
+#[test]
+fn rule_3_misleading_end_dates_are_check() {
+    for (text, value) in [
+        ("You can cancel until 30 June 2027.", "2027-06-30"),
+        ("This policy does not expire on 30 June 2027.", "2027-06-30"),
+        ("Date of issue 2 May 2021.", "2021-05-02"),
+        ("The policy was signed 2 May 2021.", "2021-05-02"),
+        (
+            "For example, a policy that expires on 30 June 2027 is renewed in July.",
+            "2027-06-30",
+        ),
+        (
+            "Start date End date 1 March 2026 28 February 2027",
+            "2026-03-01",
+        ),
+        ("Your free trial ends on 30 June 2027.", "2027-06-30"),
+        ("30 June 2027", "2027-06-30"),
+    ] {
+        assert_ne!(
+            end_date(text, value, text.trim_end_matches('.')).status,
+            Status::Ready,
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn rule_3_trimmed_quote_cannot_hide_a_negation() {
+    let o = end_date(
+        "The policy does not expire on 30 June 2027.",
+        "2027-06-30",
+        "expire on 30 June 2027",
+    );
+    assert_eq!(o.status, Status::Check, "{o:#?}");
+}
+
+#[test]
+fn rule_3_common_wordings_are_ready() {
+    for (text, value) in [
+        ("The policy expires on 28 February 2027.", "2027-02-28"),
+        ("Valid until February 28th, 2027", "2027-02-28"),
+        ("Date of expiry: 28 FEB 2027", "2027-02-28"),
+        (
+            "Cover runs from 1 March 2026 to 28 February 2027.",
+            "2027-02-28",
+        ),
+        ("Start: 1 March 2026\nEnd: 28 February 2027", "2027-02-28"),
+        ("Expires 2027-02-28", "2027-02-28"),
+        ("Expiry date 28/02/2027", "2027-02-28"),
+    ] {
+        let o = end_date(text, value, text.trim_end_matches('.'));
+        assert_eq!(
+            (o.status, o.date),
+            (Status::Ready, Some(date(2027, 2, 28))),
+            "{text}\n{o:#?}"
+        );
+    }
+}
+
+#[test]
+fn rule_4_competing_dates_are_check() {
+    let text = "The policy expires on 28 February 2027.\n\nCover ends on 31 March 2027.";
+    assert_eq!(
+        end_date(text, "2027-02-28", "expires on 28 February 2027").status,
+        Status::Check
+    );
+}
+
+#[test]
+fn rule_4_competing_notice_periods_are_check() {
+    let text = format!("{GYM}\n\nStudents may leave with 14 days' notice.");
+    let o = one(vec![doc("gym.txt", gym_facts())], &[("gym.txt", &text)]);
+    assert_eq!(o.status, Status::Check, "{o:#?}");
+}
+
+#[test]
+fn the_other_side_s_notice_is_not_yours() {
+    let text = "The term begins on 1 March 2026 and lasts 12 months. We may terminate by giving 60 days' notice before the end of the term.";
+    let f = vec![
+        fact("start_date", "2026-03-01", None, "begins on 1 March 2026"),
+        fact("duration", "12", Some("months"), "lasts 12 months"),
+        fact(
+            "notice_period",
+            "60",
+            Some("days"),
+            "60 days' notice before the end of the term",
+        ),
+        fact(
+            "notice_anchor",
+            "end_of_term",
+            None,
+            "before the end of the term",
+        ),
+    ];
+    assert_eq!(
+        one(vec![doc("a.txt", f)], &[("a.txt", text)]).status,
+        Status::Check
+    );
+}
+
+#[test]
+fn numeric_dates_are_asked_about() {
+    let o = end_date(
+        "Cover expires 03/04/2027",
+        "2027-04-03",
+        "Cover expires 03/04/2027",
+    );
+    assert_eq!(o.status, Status::Answer);
+    let q = o.question.unwrap();
+    assert_eq!(q.options, ["3 Apr 2027", "4 Mar 2027"]);
+    assert_eq!(o.date, None);
+}
+
+#[test]
+fn another_date_can_settle_the_order() {
+    let text = "Issued 25/03/2026. Cover expires 03/04/2027";
+    let o = end_date(text, "2027-04-03", "Cover expires 03/04/2027");
+    assert_eq!(o.status, Status::Ready, "{o:#?}");
+    // The AI read it the other way round.
+    assert_eq!(
+        end_date(text, "2027-03-04", "Cover expires 03/04/2027").status,
+        Status::Check
+    );
+}
+
+#[test]
+fn photos_are_check() {
+    let o = one(
+        vec![doc(
+            "a.jpg",
+            vec![fact("end_date", "2027-05-13", None, "ends 13 May 2027")],
+        )],
+        &[("a.jpg", "PHOTO")],
+    );
+    assert_eq!((o.status, o.date), (Status::Check, Some(date(2027, 5, 13))));
+}
+
+#[test]
+fn business_days_are_check() {
+    let text = "The contract ends on 18 December 2026. Give 10 working days' notice before the end of the contract.";
+    let f = vec![
+        fact(
+            "end_date",
+            "2026-12-18",
+            None,
+            "The contract ends on 18 December 2026",
+        ),
+        fact(
+            "notice_period",
+            "10",
+            Some("business_days"),
+            "10 working days' notice",
+        ),
+        fact(
+            "notice_anchor",
+            "end_of_term",
+            None,
+            "before the end of the contract",
+        ),
+    ];
+    let all = check_docs(vec![doc("a.txt", f)], &[("a.txt", text)], date(2026, 12, 1));
+    assert_eq!(
+        (all[0].status, all[0].date),
+        (Status::Check, Some(date(2026, 12, 4))),
+        "{all:#?}"
+    );
+}
+
+#[test]
+fn stated_and_calculated_end_disagree() {
+    let text =
+        "The term begins on 1 March 2026 and lasts 12 months. The contract ends on 31 March 2027.";
+    let f = vec![
+        fact("start_date", "2026-03-01", None, "begins on 1 March 2026"),
+        fact("duration", "12", Some("months"), "lasts 12 months"),
+        fact("end_date", "2027-03-31", None, "ends on 31 March 2027"),
+    ];
+    let o = one(vec![doc("a.txt", f)], &[("a.txt", text)]);
+    assert_eq!(
+        (o.status, o.date),
+        (Status::Check, Some(date(2027, 2, 28))),
+        "{o:#?}"
+    );
+}
+
+#[test]
+fn renewing_contract_without_notice_clause_asks() {
+    let f = gym_facts()
+        .into_iter()
+        .filter(|f| !f["type"].as_str().unwrap().starts_with("notice"))
+        .collect();
+    let text = GYM.split("You may cancel").next().unwrap();
+    assert_eq!(
+        one(vec![doc("gym.txt", f)], &[("gym.txt", text)]).status,
+        Status::Answer
+    );
+}
+
+#[test]
+fn unreported_notice_period_is_check() {
+    let f = gym_facts().into_iter().take(2).collect();
+    assert_eq!(
+        one(vec![doc("gym.txt", f)], &[("gym.txt", GYM)]).status,
+        Status::Check
+    );
+}
+
+#[test]
+fn unclear_always_asks() {
+    let mut d = doc("gym.txt", gym_facts());
+    d["unclear"] =
+        json!([{"obligation_id": "gym", "question": "Which plan?", "options": ["A", "B"]}]);
+    assert_eq!(one(vec![d], &[("gym.txt", GYM)]).status, Status::Answer);
+}
+
+#[test]
+fn rolling_contract() {
+    let text = "This is a rolling contract. You may cancel at any time by giving 30 days' notice.";
+    let f = vec![
+        fact(
+            "notice_period",
+            "30",
+            Some("days"),
+            "giving 30 days' notice",
+        ),
+        fact("notice_anchor", "any_time", None, "cancel at any time"),
+    ];
+    let all = check_docs(
+        vec![doc("a.txt", f)],
+        &[("a.txt", text)],
+        date(2026, 12, 23),
+    );
+    assert_eq!(
+        (all[0].action, all[0].date),
+        (Action::EndsIfNoticeToday, Some(date(2027, 1, 22)))
+    );
+    assert_eq!(all[0].status, Status::Ready, "{all:#?}");
+}
+
+#[test]
+fn later_letter_replaces_the_notice_period() {
+    let letter = "Changes to your membership. You may now cancel by giving 30 days' notice before the end of the term.";
+    let mut l = doc(
+        "letter.txt",
+        vec![fact(
+            "notice_period",
+            "30",
+            Some("days"),
+            "giving 30 days' notice before the end of the term",
+        )],
+    );
+    l["amends"] = json!("gym.txt");
+    let texts = [("gym.txt", GYM), ("letter.txt", letter)];
+    let o = one(vec![doc("gym.txt", gym_facts()), l.clone()], &texts);
+    assert_eq!(
+        (o.status, o.date),
+        (Status::Ready, Some(date(2027, 1, 29))),
+        "{o:#?}"
+    );
+    // Original missing.
+    assert_eq!(one(vec![l.clone()], &texts).status, Status::Answer);
+    // Two letters change the same thing.
+    let mut l2 = l.clone();
+    l2["file"] = json!("letter2.txt");
+    let texts = [
+        ("gym.txt", GYM),
+        ("letter.txt", letter),
+        ("letter2.txt", letter),
+    ];
+    assert_eq!(
+        one(vec![doc("gym.txt", gym_facts()), l, l2], &texts).status,
+        Status::Answer
+    );
+}
+
+#[test]
+fn unreported_change_in_a_later_letter_is_check() {
+    let mut l = doc("letter.txt", vec![]);
+    l["amends"] = json!("gym.txt");
+    let letter = "You may now cancel by giving 90 days' notice before the end of the term.";
+    let o = one(
+        vec![doc("gym.txt", gym_facts()), l],
+        &[("gym.txt", GYM), ("letter.txt", letter)],
+    );
+    assert_eq!(o.status, Status::Check, "{o:#?}");
+}
+
+const TWO: &str = "Broadband. The broadband term begins on 1 March 2026 and lasts 12 months.\n\n\
+Mobile. The mobile term begins on 1 June 2026 and lasts 24 months.";
+
+fn two_terms(first: &str, second: &str) -> Vec<Outcome> {
+    let f = |id: &str, t: &str, v: &str, u: Option<&str>, q: &str| {
+        let mut f = fact(t, v, u, q);
+        f["obligation_id"] = json!(id);
+        f
+    };
+    let facts = vec![
+        f(
+            "broadband",
+            "start_date",
+            "2026-03-01",
+            None,
+            "broadband term begins on 1 March 2026",
+        ),
+        f(first, "duration", "12", Some("months"), "lasts 12 months"),
+        f(
+            "mobile",
+            "start_date",
+            "2026-06-01",
+            None,
+            "mobile term begins on 1 June 2026",
+        ),
+        f(second, "duration", "24", Some("months"), "lasts 24 months"),
+    ];
+    check_docs(vec![doc("a.txt", facts)], &[("a.txt", TWO)], TODAY)
+}
+
+#[test]
+fn two_terms_stay_separate() {
+    let all = two_terms("broadband", "mobile");
+    let got: Vec<_> = all.iter().map(|o| (o.status, o.date.unwrap())).collect();
+    assert_eq!(
+        got,
+        [
+            (Status::Ready, date(2027, 2, 28)),
+            (Status::Ready, date(2028, 5, 31))
+        ],
+        "{all:#?}"
+    );
+}
+
+#[test]
+fn mixed_up_terms_are_check() {
+    let all = two_terms("mobile", "broadband");
+    assert!(all.iter().all(|o| o.status == Status::Check), "{all:#?}");
+}
+
+#[test]
+fn ends_of_other_things_are_check() {
+    for text in [
+        "This offer expires on 30 June 2027.",
+        "The introductory discount ends on 30 June 2027.",
+        "The cooling-off period ends on 30 June 2027.",
+        "Your notice period ends on 30 June 2027.",
+        "The probation period ends on 30 June 2027.",
+        "The previous contract ends on 30 June 2027.",
+    ] {
+        let o = end_date(text, "2027-06-30", text.trim_end_matches('.'));
+        assert_ne!(o.status, Status::Ready, "{text}");
+    }
+}
+
+#[test]
+fn notice_they_give_you_is_not_your_notice() {
+    let term = "The term begins on 1 March 2026 and lasts 12 months.";
+    for clause in [
+        "We will give you 60 days' notice before the end of the term.",
+        "The club shall send the member 60 days' notice before the end of the term.",
+        "You will receive 60 days' notice before the end of the term.",
+        "You are entitled to 60 days' notice of price changes before the end of the term.",
+        "The landlord may end the lease with 60 days' notice before the end of the term.",
+    ] {
+        let facts = vec![
+            fact("start_date", "2026-03-01", None, "begins on 1 March 2026"),
+            fact("duration", "12", Some("months"), "lasts 12 months"),
+            fact("notice_period", "60", Some("days"), clause),
+            fact("notice_anchor", "end_of_term", None, clause),
+        ];
+        let text = format!("{term} {clause}");
+        let o = one(vec![doc("a.txt", facts)], &[("a.txt", &text)]);
+        assert_ne!(o.status, Status::Ready, "{clause}");
+    }
+}

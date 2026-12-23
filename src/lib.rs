@@ -1,0 +1,16 @@
+//! Finds the last safe day to act in your paperwork.
+//!
+//! The AI reports facts with exact quotes. Everything here checks those quotes
+//! against the documents and calculates the dates.
+
+pub mod added;
+pub mod check;
+pub mod dates;
+pub mod docx;
+pub mod facts;
+pub mod lang;
+pub mod output;
+pub mod read;
+pub mod redact;
+pub mod text;
+pub mod verify;

@@ -1,0 +1,7 @@
+/target
+
+# Real documents and results stay out of git
+/private/
+lastsafeday/
+!/skills/lastsafeday/
+facts.json

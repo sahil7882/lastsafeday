@@ -1,0 +1,232 @@
+//! Date rules and edge cases. The expected dates were worked out separately.
+
+use jiff::civil::{Date, date};
+use lastsafeday::dates::*;
+
+fn months(n: i32) -> Period {
+    Period::new(n, Unit::Months)
+}
+fn days(n: i32) -> Period {
+    Period::new(n, Unit::Days)
+}
+fn gym_end() -> Date {
+    term_end(date(2026, 3, 1), months(12), None, 0).unwrap()
+}
+
+#[test]
+fn twelve_months_from_1_march() {
+    assert_eq!(gym_end(), date(2027, 2, 28));
+}
+
+#[test]
+fn sixty_days_notice() {
+    assert_eq!(
+        notice_deadline(gym_end(), days(60)).unwrap(),
+        date(2026, 12, 30)
+    );
+}
+
+#[test]
+fn two_months_notice() {
+    assert_eq!(
+        notice_deadline(gym_end(), months(2)).unwrap(),
+        date(2026, 12, 28)
+    );
+}
+
+#[test]
+fn three_weeks_notice() {
+    let p = Period::new(3, Unit::Weeks);
+    assert_eq!(notice_deadline(gym_end(), p).unwrap(), date(2027, 2, 7));
+}
+
+#[test]
+fn missed_deadline_moves_to_next_term() {
+    let next = next_notice_deadline(
+        date(2026, 3, 1),
+        months(12),
+        Some(months(12)),
+        days(60),
+        date(2027, 1, 15),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(next.deadline, date(2027, 12, 31));
+    assert_eq!(next.term_end, date(2028, 2, 29));
+    assert_eq!(next.missed, Some(date(2026, 12, 30)));
+}
+
+#[test]
+fn deadline_day_itself_is_not_missed() {
+    let next = next_notice_deadline(
+        date(2026, 3, 1),
+        months(12),
+        Some(months(12)),
+        days(60),
+        date(2026, 12, 30),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(next.deadline, date(2026, 12, 30));
+    assert_eq!(next.missed, None);
+}
+
+#[test]
+fn missed_without_renewal_has_no_next() {
+    let next = next_notice_deadline(
+        date(2026, 3, 1),
+        months(12),
+        None,
+        days(60),
+        date(2027, 1, 15),
+    );
+    assert_eq!(next.unwrap(), None);
+}
+
+#[test]
+fn warranty_24_months() {
+    assert_eq!(
+        term_end(date(2025, 5, 14), months(24), None, 0).unwrap(),
+        date(2027, 5, 13)
+    );
+}
+
+#[test]
+fn leap_day_start() {
+    assert_eq!(
+        term_end(date(2024, 2, 29), months(12), None, 0).unwrap(),
+        date(2025, 2, 28)
+    );
+    let year = Period::new(1, Unit::Years);
+    assert_eq!(
+        term_end(date(2024, 2, 29), year, None, 0).unwrap(),
+        date(2025, 2, 28)
+    );
+}
+
+#[test]
+fn month_end_starts() {
+    assert_eq!(
+        term_end(date(2026, 1, 31), months(1), None, 0).unwrap(),
+        date(2026, 2, 28)
+    );
+    assert_eq!(
+        term_end(date(2026, 8, 31), months(6), None, 0).unwrap(),
+        date(2027, 2, 28)
+    );
+}
+
+#[test]
+fn renewals_count_from_original_start() {
+    let end = term_end(date(2026, 1, 31), months(1), Some(months(1)), 1).unwrap();
+    assert_eq!(end, date(2026, 3, 30));
+}
+
+#[test]
+fn rolling_thirty_days() {
+    let end = end_if_given(date(2026, 12, 23), days(30), Anchor::AnyTime).unwrap();
+    assert_eq!(end, date(2027, 1, 22));
+}
+
+#[test]
+fn quarter_end_notice() {
+    let end = end_if_given(date(2026, 12, 23), months(3), Anchor::EndOfQuarter).unwrap();
+    assert_eq!(end, date(2027, 3, 31));
+}
+
+#[test]
+fn month_and_year_end_notice() {
+    let given = date(2026, 12, 23);
+    assert_eq!(
+        end_if_given(given, months(1), Anchor::EndOfMonth).unwrap(),
+        date(2027, 1, 31)
+    );
+    assert_eq!(
+        end_if_given(given, months(1), Anchor::EndOfYear).unwrap(),
+        date(2027, 12, 31)
+    );
+}
+
+#[test]
+fn period_end_on_the_exact_day_counts() {
+    let end = end_if_given(date(2026, 12, 1), days(30), Anchor::EndOfMonth).unwrap();
+    assert_eq!(end, date(2026, 12, 31));
+}
+
+#[test]
+fn ten_business_days() {
+    let p = Period::new(10, Unit::BusinessDays);
+    assert_eq!(
+        notice_deadline(date(2026, 12, 18), p).unwrap(),
+        date(2026, 12, 4)
+    );
+}
+
+#[test]
+fn passport_reminder_nine_months() {
+    let r = reminders(date(2031, 5, 2), date(2026, 12, 23), true);
+    assert_eq!(
+        r,
+        vec![Reminder {
+            on: date(2030, 8, 2),
+            act_now: false
+        }]
+    );
+}
+
+#[test]
+fn both_reminders_missed_become_one_act_now() {
+    let r = reminders(date(2026, 12, 30), date(2026, 12, 23), false);
+    assert_eq!(
+        r,
+        vec![Reminder {
+            on: date(2026, 12, 23),
+            act_now: true
+        }]
+    );
+}
+
+#[test]
+fn one_reminder_missed() {
+    let r = reminders(date(2026, 12, 30), date(2026, 12, 10), false);
+    assert_eq!(
+        r,
+        vec![
+            Reminder {
+                on: date(2026, 12, 10),
+                act_now: true
+            },
+            Reminder {
+                on: date(2026, 12, 23),
+                act_now: false
+            },
+        ]
+    );
+}
+
+#[test]
+fn reminders_in_the_future_and_after_the_deadline() {
+    let r = reminders(date(2026, 12, 30), date(2026, 6, 1), false);
+    assert_eq!(
+        r.iter().map(|r| r.on).collect::<Vec<_>>(),
+        [date(2026, 11, 30), date(2026, 12, 23)]
+    );
+    assert!(r.iter().all(|r| !r.act_now));
+    assert!(reminders(date(2026, 12, 30), date(2026, 12, 31), false).is_empty());
+}
+
+#[test]
+fn absurd_periods_are_errors_not_panics() {
+    assert!(
+        term_end(
+            date(2026, 3, 1),
+            Period::new(i32::MAX, Unit::Years),
+            None,
+            0
+        )
+        .is_err()
+    );
+    assert!(notice_deadline(date(2026, 3, 1), Period::new(i32::MAX, Unit::BusinessDays)).is_err());
+    assert!(term_end(date(2026, 3, 1), months(0), None, 0).is_err());
+    assert!(end_if_given(date(2026, 3, 1), days(-5), Anchor::AnyTime).is_err());
+}

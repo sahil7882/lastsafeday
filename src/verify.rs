@@ -1,0 +1,280 @@
+//! Checks one reported fact against the document.
+//!
+//! A deadline is READY only if all of these hold for every fact behind it:
+//!
+//! 1. The quote is in the document.
+//! 2. The quote contains the stated date or period.
+//! 3. The words in the quote support what the fact claims, so a signing date
+//!    can't pass as a start date.
+//! 4. Nothing else in the document fits the same fact.
+//!
+//! Rules 1 to 3 are here. Rule 4 needs the other facts, so it is in
+//! `check::calculate`.
+
+use crate::dates::{Anchor, Period, show};
+use crate::facts::{Fact, FactType};
+use crate::lang::{Analysis, DateClass, Language, PeriodClass, language};
+use crate::read::{Content, Source};
+use crate::text::Text;
+use jiff::civil::Date;
+use std::ops::Range;
+
+/// A document that code has read for itself.
+#[derive(Debug)]
+pub struct Checked {
+    pub text: Text,
+    pub analysis: Analysis,
+    paged: bool,
+    language: Option<&'static Language>,
+    /// Why nothing in this document can be confirmed.
+    pub problem: Option<String>,
+}
+
+impl Checked {
+    pub fn new(source: Source, lang: &str) -> Self {
+        let language = language(lang);
+        let (pages, problem) = match source.content {
+            Content::Text(pages) => (pages, None),
+            Content::Photo => (
+                vec![],
+                Some("Read from a photo, so compare it with the original.".into()),
+            ),
+            Content::Scan => (
+                vec![],
+                Some("Read from a scan, so compare it with the original.".into()),
+            ),
+            Content::Unreadable(why) => (
+                vec![],
+                Some(format!("The program couldn't read this file: {why}")),
+            ),
+        };
+        let problem = problem.or_else(|| {
+            language
+                .is_none()
+                .then(|| format!("There is no tested reader for this language yet ({lang})."))
+        });
+        let text = Text::new(&pages);
+        let analysis = language.map_or_else(Analysis::default, |l| (l.analyze)(&text.clean));
+        Self {
+            text,
+            analysis,
+            paged: source.paged,
+            language,
+            problem,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Value {
+    Date(Date),
+    Period(Period),
+    Bool(bool),
+    Anchor(Anchor),
+    /// Shown through its quote only.
+    Text,
+}
+
+impl std::fmt::Display for Value {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Value::Date(d) => f.write_str(&show(*d)),
+            Value::Period(p) => p.fmt(f),
+            Value::Bool(b) => f.write_str(if *b { "yes" } else { "no" }),
+            Value::Anchor(a) => f.write_str(match a {
+                Anchor::EndOfTerm => "end of the term",
+                Anchor::EndOfMonth => "end of a month",
+                Anchor::EndOfQuarter => "end of a quarter",
+                Anchor::EndOfYear => "end of a year",
+                Anchor::AnyTime => "any time",
+            }),
+            Value::Text => Ok(()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Verdict {
+    Confirmed,
+    Unconfirmed(String),
+    /// The document allows more than one date.
+    Ambiguous(Vec<Date>),
+}
+
+#[derive(Debug, Clone)]
+pub struct VerifiedFact {
+    pub fact_type: FactType,
+    pub value: Option<Value>,
+    pub verdict: Verdict,
+    /// Where the quote is, if code found it.
+    pub span: Option<Range<usize>>,
+    /// The document's own words if found, otherwise what the AI reported.
+    pub quote: String,
+    pub page: Option<u32>,
+}
+
+impl VerifiedFact {
+    pub fn confirmed(&self) -> bool {
+        self.verdict == Verdict::Confirmed
+    }
+}
+
+fn parse_value(f: &Fact) -> Option<Value> {
+    let v = f.value.trim();
+    Some(match f.fact_type {
+        FactType::StartDate
+        | FactType::EndDate
+        | FactType::ExpiryDate
+        | FactType::PurchaseDate
+        | FactType::TrialEnd => Value::Date(v.parse().ok()?),
+        FactType::Duration | FactType::NoticePeriod | FactType::RenewalLength => {
+            Value::Period(Period::new(v.parse().ok().filter(|n| *n > 0)?, f.unit?))
+        }
+        FactType::AutoRenews => Value::Bool(v.to_ascii_lowercase().parse().ok()?),
+        FactType::NoticeAnchor => Value::Anchor(Anchor::parse(v)?),
+        FactType::NoticeMethod | FactType::ReceivedByRule => Value::Text,
+    })
+}
+
+pub fn date_class(t: FactType) -> Option<DateClass> {
+    Some(match t {
+        FactType::StartDate => DateClass::Start,
+        FactType::EndDate | FactType::ExpiryDate => DateClass::End,
+        FactType::PurchaseDate => DateClass::Purchase,
+        FactType::TrialEnd => DateClass::TrialEnd,
+        _ => return None,
+    })
+}
+
+pub fn period_class(t: FactType) -> Option<PeriodClass> {
+    Some(match t {
+        FactType::Duration => PeriodClass::Duration,
+        FactType::NoticePeriod => PeriodClass::Notice,
+        FactType::RenewalLength => PeriodClass::Renewal,
+        _ => return None,
+    })
+}
+
+fn inside(outer: &Range<usize>, inner: &Range<usize>) -> bool {
+    outer.start <= inner.start && inner.end <= outer.end
+}
+
+/// Applies rules 1 to 3.
+pub fn verify(fact: &Fact, doc: &Checked) -> VerifiedFact {
+    let value = parse_value(fact);
+    let mut out = VerifiedFact {
+        fact_type: fact.fact_type,
+        value,
+        verdict: Verdict::Confirmed,
+        span: None,
+        quote: fact.quote.trim().to_string(),
+        page: fact.page.filter(|_| doc.paged || doc.problem.is_some()),
+    };
+    let label = fact.fact_type.label();
+    let no = |why: String| Verdict::Unconfirmed(why);
+    let (Some(value), None, Some(lang)) = (value, &doc.problem, doc.language) else {
+        out.verdict = no(match (&doc.problem, value) {
+            (Some(p), Some(_)) => p.clone(),
+            _ => format!("The {label} \"{}\" isn't a usable value.", fact.value),
+        });
+        return out;
+    };
+    let spans = doc.text.find(&fact.quote);
+    let Some(first) = spans.first() else {
+        out.page = None;
+        out.verdict = no(format!("The quote for the {label} isn't in the document."));
+        return out;
+    };
+    out.span = Some(first.clone());
+    out.quote = doc.text.clean[first.clone()].replace('\n', " ");
+    out.page = doc.paged.then(|| doc.text.page_at(first.start));
+
+    // The same words can appear twice. Every occurrence has to support the fact.
+    for span in &spans {
+        let verdict = supports(value, fact.fact_type, span, doc, lang);
+        if verdict != Verdict::Confirmed {
+            out.verdict = verdict;
+            break;
+        }
+    }
+    out
+}
+
+fn supports(
+    value: Value,
+    t: FactType,
+    span: &Range<usize>,
+    doc: &Checked,
+    lang: &Language,
+) -> Verdict {
+    let label = t.label();
+    let quote = &doc.text.clean[span.clone()];
+    let no = |why: String| Verdict::Unconfirmed(why);
+    let missing = || {
+        no(format!(
+            "The quote for the {label} doesn't contain \"{value}\"."
+        ))
+    };
+    let unclear = || {
+        no(format!(
+            "The words in the quote don't clearly show that \"{value}\" is the {label}."
+        ))
+    };
+    match value {
+        Value::Date(d) => {
+            let inside_quote: Vec<_> = doc
+                .analysis
+                .dates
+                .iter()
+                .filter(|f| inside(span, &f.span))
+                .collect();
+            let class = date_class(t);
+            // The date with the right meaning, if it can be read two ways.
+            if let Some(f) = inside_quote
+                .iter()
+                .find(|f| f.options.len() > 1 && f.options.contains(&d))
+            {
+                return Verdict::Ambiguous(f.options.clone());
+            }
+            let Some(f) = inside_quote.iter().find(|f| f.options == [d]) else {
+                return missing();
+            };
+            if f.class == class
+                && inside(span, &f.cue)
+                && inside_quote.iter().all(|f| f.class.is_some())
+            {
+                Verdict::Confirmed
+            } else {
+                unclear()
+            }
+        }
+        Value::Period(p) => {
+            let mut hits = doc
+                .analysis
+                .periods
+                .iter()
+                .filter(|f| inside(span, &f.span) && f.period == p)
+                .peekable();
+            if hits.peek().is_none() {
+                return missing();
+            }
+            if hits.any(|f| f.class == period_class(t) && inside(span, &f.cue)) {
+                Verdict::Confirmed
+            } else {
+                unclear()
+            }
+        }
+        Value::Bool(b) if (lang.auto_renews)(quote) == Some(b) => Verdict::Confirmed,
+        Value::Anchor(a) if (lang.anchor)(quote) == Some(a) => Verdict::Confirmed,
+        Value::Text if t == FactType::ReceivedByRule && (lang.mentions_receipt)(quote) => {
+            Verdict::Confirmed
+        }
+        Value::Text if t == FactType::NoticeMethod && (lang.mentions_method)(quote) => {
+            Verdict::Confirmed
+        }
+        Value::Text => no(format!("The quote doesn't clearly show {label}.")),
+        _ => no(format!(
+            "The words in the quote don't clearly show the {label}."
+        )),
+    }
+}

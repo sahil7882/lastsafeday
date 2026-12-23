@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Your deadlines</title>
+<style>
+:root { color-scheme: light dark; --line: #8885; --muted: light-dark(#555, #aaa); }
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+h1 { margin-bottom: 0; }
+h2 { font-size: 1.1rem; margin: 0 0 .25rem; }
+p { margin: .35rem 0; }
+article { border: 1px solid var(--line); border-radius: 8px; padding: 1rem; margin: 1rem 0; overflow-wrap: anywhere; }
+.status { float: right; font-size: .8rem; font-weight: 700; padding: .1rem .5rem; border-radius: 4px; color: #fff; }
+.READY { background: #1a6e3c; } .CHECK { background: #8a5a00; } .ANSWER { background: #a3282f; }
+.date { font-size: 1.2rem; font-weight: 600; }
+.muted { color: var(--muted); font-size: .9rem; }
+dt { font-weight: 600; margin-top: .6rem; } dd { margin: 0; }
+summary { cursor: pointer; margin-top: .5rem; }
+</style>
+</head>
+<body>
+<h1>Your deadlines</h1>
+<p class="muted">Checked on {{ today }}. This isn't legal advice, and it doesn't know your local consumer law.</p>
+<p class="muted"><b>READY</b>: confirmed in the document. <b>CHECK</b>: compare it with the original. <b>ANSWER</b>: something needs your answer.</p>
+{% for c in cards %}
+<article>
+<span class="status {{ c.status }}">{{ c.status }}</span>
+<h2>{{ c.title }}</h2>
+<p class="date">{{ c.headline }}{% if !c.days.is_empty() %} <span class="muted">({{ c.days }})</span>{% endif %}</p>
+{% for n in c.notes %}<p>{{ n }}</p>
+{% endfor %}
+{% if !c.reminders.is_empty() %}<p class="muted">Reminders: {{ c.reminders|join(", ") }}</p>{% endif %}
+{% if !c.evidence.is_empty() %}
+<details{% if c.status != "READY" %} open{% endif %}>
+<summary>Where this comes from</summary>
+<dl>
+{% for e in c.evidence %}<dt>{{ e.label }}{% if !e.value.is_empty() %}: {{ e.value }}{% endif %}</dt>
+<dd>“{{ e.quote }}” <span class="muted">{{ e.place }}{% if !e.confirmed %}, not confirmed by the program{% endif %}</span></dd>
+{% endfor %}
+</dl>
+</details>
+{% endif %}
+</article>
+{% else %}
+<p>No deadlines found.</p>
+{% endfor %}
+</body>
+</html>

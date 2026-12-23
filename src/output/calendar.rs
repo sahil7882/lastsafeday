@@ -1,0 +1,80 @@
+//! The calendar file. Reminders are separate all-day events, because many
+//! calendars drop alarms when they import a file.
+
+use super::{headline, slug};
+use crate::check::{Action, Outcome, Status};
+use crate::dates::show;
+use chrono::{NaiveDate, TimeZone, Utc};
+use icalendar::{Calendar, Component, Event, EventLike};
+use jiff::civil::Date;
+
+fn day(d: Date) -> Option<NaiveDate> {
+    NaiveDate::from_ymd_opt(
+        d.year().into(),
+        d.month().unsigned_abs().into(),
+        d.day().unsigned_abs().into(),
+    )
+}
+
+pub fn ics(outcomes: &[Outcome], today: Date) -> String {
+    let mut calendar = Calendar::new();
+    calendar.name("Last safe day");
+    let stamp = day(today)
+        .and_then(|d| d.and_hms_opt(0, 0, 0))
+        .map(|d| Utc.from_utc_datetime(&d));
+    let mut add = |uid: String, title: String, text: &str, on: Date| {
+        let (Some(date), Some(stamp)) = (day(on), stamp) else {
+            return;
+        };
+        let event = Event::new()
+            .uid(&format!("{uid}@lastsafeday"))
+            .timestamp(stamp)
+            .summary(&title)
+            .description(text)
+            .all_day(date)
+            .done();
+        calendar.push(event);
+    };
+    for o in outcomes {
+        // Questions have no safe date, and "if you give notice today" isn't a deadline.
+        let (Some(date), false) = (
+            o.date,
+            o.status == Status::Answer || o.action == Action::EndsIfNoticeToday,
+        ) else {
+            continue;
+        };
+        if date < today {
+            continue;
+        }
+        let check = if o.status == Status::Check {
+            "Check: "
+        } else {
+            ""
+        };
+        let uid = slug(&format!("{} {} {}", o.file, o.id, o.action.label()));
+        let mut text = headline(o);
+        for n in &o.notes {
+            text += &format!("\n{n}");
+        }
+        add(
+            uid.clone(),
+            format!("{check}{}: {}", o.title, headline(o)),
+            &text,
+            date,
+        );
+        for (i, r) in o.reminders.iter().filter(|r| r.on != date).enumerate() {
+            let title = if r.act_now {
+                format!("{check}Act now: {}, {}", o.title, headline(o))
+            } else {
+                format!("{check}Reminder: {}, {}", o.title, headline(o))
+            };
+            add(
+                format!("{uid}-reminder-{}", i + 1),
+                title,
+                &format!("{text}\nDeadline: {}", show(date)),
+                r.on,
+            );
+        }
+    }
+    calendar.to_string()
+}

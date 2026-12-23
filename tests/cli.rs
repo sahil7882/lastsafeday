@@ -1,0 +1,245 @@
+//! Runs the real program on real files.
+
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// A new folder that is removed at the end of the test.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let p = std::env::temp_dir().join(format!("lastsafeday-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&p).unwrap();
+        Self(p)
+    }
+    fn sample(&self, name: &str) -> &Self {
+        let from = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/samples")
+            .join(name);
+        std::fs::copy(from, self.0.join(name)).unwrap();
+        self
+    }
+    fn file(&self, name: &str, text: &str) -> &Self {
+        std::fs::write(self.0.join(name), text).unwrap();
+        self
+    }
+    fn facts(&self, documents: Value) -> &Self {
+        self.file("facts.json", &json!({ "documents": documents }).to_string())
+    }
+    fn output(&self, name: &str) -> String {
+        std::fs::read_to_string(self.0.join("lastsafeday").join(name)).unwrap()
+    }
+    fn run(&self, args: &[&str]) -> (bool, String) {
+        let out = Command::new(env!("CARGO_BIN_EXE_lastsafeday"))
+            .current_dir(&self.0)
+            .args(args)
+            .output()
+            .unwrap();
+        let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+        text.push_str(&String::from_utf8_lossy(&out.stderr));
+        (out.status.success(), text)
+    }
+    fn check(&self, today: &str) -> String {
+        let (ok, text) = self.run(&["check", "facts.json", "--today", today]);
+        assert!(ok, "{text}");
+        text
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn gym() -> Value {
+    let f = |t: &str, v: &str, u: Option<&str>, q: &str, p: u32| json!({"obligation_id": "gym-membership", "type": t, "value": v, "unit": u, "quote": q, "page": p});
+    json!([{
+        "file": "gym.pdf", "kind": "contract", "title": "Gym contract", "language": "en",
+        "other_party": "Riverside Fitness Ltd",
+        "facts": [
+            f("start_date", "2026-03-01", None, "The membership begins on 1 March 2026", 2),
+            f("duration", "12", Some("months"), "an initial term of twelve (12) months", 2),
+            f("auto_renews", "true", None, "the membership renews automatically", 2),
+            f("renewal_length", "12", Some("months"), "renews automatically for further periods of 12 months", 2),
+            f("notice_period", "60", Some("days"), "not less than 60 days' written notice before the end of the term", 3),
+            f("notice_anchor", "end_of_term", None, "before the end of the term", 3),
+            f("received_by_rule", "true", None, "must be received by the Club's office", 3)
+        ]
+    }])
+}
+
+#[test]
+fn pdf_contract_end_to_end() {
+    let f = Folder::new("gym");
+    let text = f.sample("gym.pdf").facts(gym()).check("2026-12-10");
+    assert!(
+        text.contains("READY") && text.contains("cancel by 30 Dec 2026"),
+        "{text}"
+    );
+    assert!(text.contains("gym.pdf, page 3"), "{text}");
+    assert!(text.contains("must be received"), "{text}");
+
+    assert!(f.output("report.html").contains("cancel by 30 Dec 2026"));
+    let ics = f.output("deadlines.ics");
+    let events: Vec<_> = ics.lines().filter(|l| l.starts_with("DTSTART")).collect();
+    assert_eq!(
+        events,
+        [
+            "DTSTART;VALUE=DATE:20261230",
+            "DTSTART;VALUE=DATE:20261210",
+            "DTSTART;VALUE=DATE:20261223"
+        ],
+        "{ics}"
+    );
+    let letter = f.output("letters/gym-contract-gym-membership-2026-12-30.txt");
+    assert!(
+        letter.contains("Riverside Fitness Ltd") && letter.contains("28 Feb 2027"),
+        "{letter}"
+    );
+}
+
+#[test]
+fn edited_letters_are_kept() {
+    let f = Folder::new("letters");
+    f.sample("gym.pdf").facts(gym()).check("2026-12-10");
+    let name = "lastsafeday/letters/gym-contract-gym-membership-2026-12-30.txt";
+    f.file(name, "my version");
+    f.check("2026-12-11");
+    assert_eq!(
+        std::fs::read_to_string(f.0.join(name)).unwrap(),
+        "my version"
+    );
+}
+
+#[test]
+fn word_warranty() {
+    let f = Folder::new("word");
+    f.sample("warranty.docx").facts(json!([{
+        "file": "warranty.docx", "kind": "warranty", "title": "Laptop warranty", "language": "en",
+        "facts": [
+            {"obligation_id": "w", "type": "purchase_date", "value": "2025-05-14", "quote": "Purchased on 14 May 2025"},
+            {"obligation_id": "w", "type": "duration", "value": "24", "unit": "months", "quote": "The warranty lasts for 24 months"}
+        ]
+    }]));
+    let text = f.check("2026-12-23");
+    assert!(
+        text.contains("READY") && text.contains("ends 13 May 2027"),
+        "{text}"
+    );
+    assert!(!text.contains("page"), "{text}");
+}
+
+#[test]
+fn passport_number_never_reaches_the_output() {
+    let f = Folder::new("passport");
+    let line = "Passport No. 533380006 Date of expiry 2 May 2031";
+    f.file("passport.txt", line).facts(json!([{
+        "file": "passport.txt", "kind": "id", "title": "Passport 533380006", "language": "en",
+        "facts": [{"obligation_id": "p533380006", "type": "expiry_date", "value": "2031-05-02", "quote": line}],
+        "unclear": []
+    }]));
+    let text = f.check("2026-12-23");
+    assert!(
+        text.contains("READY") && text.contains("expires 2 May 2031"),
+        "{text}"
+    );
+    let all = [text, f.output("report.html"), f.output("deadlines.ics")].concat();
+    assert!(!all.contains("533380006"), "{all}");
+    assert!(f.output("deadlines.ics").contains("20300802"));
+    assert!(!f.0.join("lastsafeday/letters").exists());
+}
+
+#[test]
+fn document_text_cannot_inject_html_or_terminal_codes() {
+    let f = Folder::new("inject");
+    f.file("a.txt", "x").facts(json!([{
+        "file": "a.txt", "kind": "other", "title": "<script>alert(1)</script>\u{1b}[31m", "language": "en", "facts": []
+    }]));
+    assert!(!f.check("2026-12-23").contains('\u{1b}'));
+    assert!(!f.output("report.html").contains("<script>"));
+}
+
+#[test]
+fn files_outside_the_folder_are_refused() {
+    let f = Folder::new("outside");
+    let doc = |file: &str| json!({"file": file, "kind": "other", "title": "t", "language": "en", "facts": []});
+    f.facts(json!([
+        doc("../secret.txt"),
+        doc("C:/Windows/win.ini"),
+        doc("/etc/passwd")
+    ]));
+    let text = f.check("2026-12-23");
+    assert_eq!(text.matches("isn't inside the folder").count(), 3, "{text}");
+}
+
+#[test]
+fn damaged_files_do_not_stop_the_others() {
+    let f = Folder::new("damaged");
+    let mut docs = gym();
+    docs.as_array_mut().unwrap().extend([
+        json!({"file": "bad.pdf", "kind": "other", "title": "Bad PDF", "language": "en", "facts": []}),
+        json!({"file": "bad.docx", "kind": "other", "title": "Bad Word", "language": "en", "facts": []}),
+    ]);
+    f.sample("gym.pdf")
+        .file("bad.pdf", "not a pdf")
+        .file("bad.docx", "not word")
+        .facts(docs);
+    let text = f.check("2026-12-10");
+    assert!(text.contains("cancel by 30 Dec 2026"), "{text}");
+    assert_eq!(text.matches("couldn't read this file").count(), 2, "{text}");
+}
+
+#[test]
+fn add_by_hand_and_keep_after_a_check() {
+    let f = Folder::new("add");
+    let (ok, text) = f.run(&["add", "Passport", "2031-05-02", "--today", "2026-12-23"]);
+    assert!(ok && text.contains("2 May 2031"), "{text}");
+    assert!(f.output("deadlines.ics").contains("20300802"));
+    f.sample("gym.pdf").facts(gym());
+    let text = f.check("2026-12-10");
+    assert!(
+        text.contains("Passport") && text.contains("Gym contract"),
+        "{text}"
+    );
+    // The same title replaces the date.
+    f.run(&["add", "passport", "2032-05-02", "--today", "2026-12-23"]);
+    let report = f.output("report.html");
+    assert!(
+        report.contains("2 May 2032")
+            && !report.contains("2 May 2031")
+            && report.contains("Gym contract")
+    );
+}
+
+#[test]
+fn add_never_wipes_a_report_when_facts_are_gone() {
+    let f = Folder::new("gone");
+    f.sample("gym.pdf").facts(gym()).check("2026-12-10");
+    std::fs::remove_file(f.0.join("facts.json")).unwrap();
+    let (ok, text) = f.run(&["add", "Passport", "2031-05-02", "--today", "2026-12-23"]);
+    assert!(ok && text.contains("Saved"), "{text}");
+    assert!(f.output("report.html").contains("Gym contract"));
+}
+
+#[test]
+fn wrong_format_is_a_clear_error() {
+    let f = Folder::new("format");
+    f.file(
+        "facts.json",
+        r#"{"documents": [{"deadline": "2026-12-30"}]}"#,
+    );
+    let (ok, text) = f.run(&["check", "facts.json"]);
+    assert!(
+        !ok && text.contains("doesn't follow the facts format"),
+        "{text}"
+    );
+}
+
+#[test]
+fn schema_has_no_maps_and_no_deadline() {
+    let s = lastsafeday::facts::schema().to_string();
+    assert!(s.contains("obligation_id") && !s.contains("deadline_date"));
+    assert!(!s.contains(r#""additionalProperties":{"#));
+}

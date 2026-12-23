@@ -1,0 +1,49 @@
+[package]
+name = "lastsafeday"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Finds the last safe day to act in your contracts, warranties and IDs"
+repository = "https://github.com/sahil7882/lastsafeday"
+license = "MIT"
+keywords = ["deadline", "contract", "calendar", "cli"]
+categories = ["command-line-utilities"]
+publish = false
+
+[dependencies]
+anyhow = "1"
+askama = "0.16"
+chrono = { version = "0.4", default-features = false }
+clap = { version = "4", features = ["derive"] }
+icalendar = "0.17"
+jiff = { version = "1", features = ["serde"] }
+pdf_oxide = "0.3"
+quick-xml = "0.42"
+regex = "1"
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+# Dependencies build much faster without debug information.
+[profile.dev.package."*"]
+debug = false
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+unwrap_used = "warn"
+panic_in_result_fn = "warn"
+dbg_macro = "warn"
+todo = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+cast_possible_truncation = "warn"
+cast_sign_loss = "warn"
+fn_params_excessive_bools = "warn"
+allow_attributes_without_reason = "warn"
+redundant_clone = "warn"
+string_add = "warn"
