@@ -90,11 +90,15 @@ impl Calculator<'_> {
             t.used.push(FactType::TrialEnd);
             drafts.push(t);
         }
+        // Without a term or notice period there is no contract deadline to look for.
         let only_trial = !drafts.is_empty()
-            && self.g.facts.iter().all(|(_, f)| {
+            && !self.g.facts.iter().any(|(_, f)| {
                 matches!(
                     f.fact_type,
-                    FactType::TrialEnd | FactType::NoticeMethod | FactType::ReceivedByRule
+                    FactType::EndDate
+                        | FactType::ExpiryDate
+                        | FactType::Duration
+                        | FactType::NoticePeriod
                 )
             });
         if !only_trial {
