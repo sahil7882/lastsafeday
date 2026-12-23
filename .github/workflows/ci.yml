@@ -53,6 +53,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # Only "success" counts. A job that never got a machine reports no failure.
       - name: Every job passed
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
-        run: exit 1
+        env:
+          TEST: ${{ needs.test.result }}
+          OLDEST_RUST: ${{ needs.oldest-rust.result }}
+        run: |
+          echo "test: '$TEST', oldest-rust: '$OLDEST_RUST'"
+          [ "$TEST" = success ] && [ "$OLDEST_RUST" = success ]
