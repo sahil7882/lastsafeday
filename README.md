@@ -1,0 +1,89 @@
+# lastsafeday
+
+[![CI](https://github.com/sahil7882/lastsafeday/actions/workflows/ci.yml/badge.svg)](https://github.com/sahil7882/lastsafeday/actions/workflows/ci.yml)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+
+Finds the last safe day to act in your paperwork: when to cancel a contract before it renews, when a warranty
+ends, when a passport expires. Every date comes with the sentence it was based on.
+
+> **Early development.** The part that checks facts and calculates dates works. The part where an AI reads
+> your documents is being built, so for now you write the facts file yourself.
+
+![Report with a gym contract to cancel by 30 December 2026, a laptop warranty, and a phone contract whose date needs an answer](docs/images/report.png)
+
+## How it works
+
+An AI is good at reading a contract and bad at being trusted with a date. So the two jobs are separate:
+
+1. The AI reports what a document **says**, such as "12 months from 1 March 2026", with the exact quote.
+2. Code looks for that quote in the original file, and checks that the words support the claim.
+3. Code calculates the deadline.
+
+| Result | Meaning |
+|---|---|
+| **READY** | The quotes are in the document, their words fit, and nothing else in it competes |
+| **CHECK** | A date was found, but something couldn't be confirmed. Compare it with the original |
+| **ANSWER** | Something is missing or unclear, such as `03/04/2026`. It asks instead of guessing |
+
+You get a report, a calendar file with reminders, and a draft cancellation letter for contracts that are READY.
+Nothing is ever sent for you.
+
+## Try it
+
+You need [Rust](https://rustup.rs). The first build takes a few minutes.
+
+```bash
+cargo install --git https://github.com/sahil7882/lastsafeday
+```
+
+Add a date by hand:
+
+```bash
+lastsafeday add "Passport" 2031-05-02
+```
+
+Or check a facts file. Put this next to a `gym.txt` that says *"The membership begins on 1 March 2026 for a term
+of 12 months. You may cancel by giving 60 days' notice before the end of the term."*
+
+```json
+{
+  "documents": [{
+    "file": "gym.txt", "kind": "contract", "title": "Gym contract", "language": "en",
+    "facts": [
+      {"obligation_id": "gym", "type": "start_date", "value": "2026-03-01", "quote": "The membership begins on 1 March 2026"},
+      {"obligation_id": "gym", "type": "duration", "value": "12", "unit": "months", "quote": "a term of 12 months"},
+      {"obligation_id": "gym", "type": "notice_period", "value": "60", "unit": "days", "quote": "60 days' notice before the end of the term"},
+      {"obligation_id": "gym", "type": "notice_anchor", "value": "end_of_term", "quote": "before the end of the term"}
+    ]
+  }]
+}
+```
+
+```console
+$ lastsafeday check facts.json --today 2026-12-10
+READY   Gym contract  cancel by 30 Dec 2026
+        gym.txt: "60 days' notice before the end of the term"
+
+Report: ./lastsafeday/report.html
+```
+
+It reads PDF, Word (`.docx`) and text files. Dates from photos and scans are always CHECK.
+
+## Privacy
+
+The program works on your computer and makes no network connections. ID numbers are removed from quotes before
+anything is written. When AI reading is added, documents will go to the AI you choose, and this page will say so.
+
+## Limits
+
+- Documents must be in English to be READY. Other languages are always CHECK.
+- It isn't legal advice, and it doesn't know your local consumer law or public holidays.
+- It can be wrong. Before you rely on a date, read the quote next to it.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems [privately](SECURITY.md).
+
+## Licence
+
+[MIT](LICENSE)

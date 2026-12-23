@@ -1,0 +1,29 @@
+name: Wrong or missing deadline
+description: A date is wrong, missing, or has the wrong status
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Don't attach real documents.** Issues are public. Retype only the sentence that matters, with made-up names and numbers.
+  - type: textarea
+    id: wording
+    attributes:
+      label: The wording in the document
+      placeholder: "You may cancel by giving 60 days' notice before the end of the term."
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What you got, and what you expected
+      placeholder: "Got READY, cancel by 30 Dec 2026. Expected ..."
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      placeholder: "0.1.0, Windows 11 (from lastsafeday --version)"
+    validations:
+      required: true
