@@ -165,13 +165,20 @@ fn document_text_cannot_inject_html_or_terminal_codes() {
 fn files_outside_the_folder_are_refused() {
     let f = Folder::new("outside");
     let doc = |file: &str| json!({"file": file, "kind": "other", "title": "t", "language": "en", "facts": []});
-    f.facts(json!([
-        doc("../secret.txt"),
-        doc("C:/Windows/win.ini"),
-        doc("/etc/passwd")
-    ]));
+    // "C:/..." is absolute only on Windows. Elsewhere it is an ordinary file name.
+    let absolute = if cfg!(windows) {
+        "C:/Windows/win.ini"
+    } else {
+        "/etc/hosts"
+    };
+    let outside = ["../secret.txt", "a/../../secret.txt", absolute];
+    f.facts(json!(outside.map(doc)));
     let text = f.check("2026-12-23");
-    assert_eq!(text.matches("isn't inside the folder").count(), 3, "{text}");
+    assert_eq!(
+        text.matches("isn't inside the folder").count(),
+        outside.len(),
+        "{text}"
+    );
 }
 
 #[test]
