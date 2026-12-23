@@ -36,6 +36,15 @@ You need [Rust](https://rustup.rs). The first build takes a few minutes.
 cargo install --git https://github.com/sahil7882/lastsafeday
 ```
 
+See it work on ten made-up cases, with no AI and no documents of your own:
+
+```bash
+lastsafeday demo
+```
+
+It writes the samples and a report to `lastsafeday-demo/` in the current folder. [`examples/`](examples) has the
+same documents, and the answers they should give.
+
 Add a date by hand:
 
 ```bash

@@ -1,0 +1,348 @@
+{
+  "documents": [
+    {
+      "file": "gym.pdf",
+      "kind": "contract",
+      "title": "Gym contract",
+      "language": "en",
+      "other_party": "Riverside Fitness Ltd",
+      "facts": [
+        {
+          "obligation_id": "gym",
+          "type": "start_date",
+          "value": "2026-03-01",
+          "quote": "The membership begins on 1 March 2026",
+          "page": 2
+        },
+        {
+          "obligation_id": "gym",
+          "type": "duration",
+          "value": "12",
+          "unit": "months",
+          "quote": "an initial term of twelve (12) months",
+          "page": 2
+        },
+        {
+          "obligation_id": "gym",
+          "type": "auto_renews",
+          "value": "true",
+          "quote": "the membership renews automatically",
+          "page": 2
+        },
+        {
+          "obligation_id": "gym",
+          "type": "renewal_length",
+          "value": "12",
+          "unit": "months",
+          "quote": "renews automatically for further periods of 12 months",
+          "page": 2
+        },
+        {
+          "obligation_id": "gym",
+          "type": "notice_period",
+          "value": "60",
+          "unit": "days",
+          "quote": "not less than 60 days' written notice before the end of the term",
+          "page": 3
+        },
+        {
+          "obligation_id": "gym",
+          "type": "notice_anchor",
+          "value": "end_of_term",
+          "quote": "before the end of the term",
+          "page": 3
+        },
+        {
+          "obligation_id": "gym",
+          "type": "received_by_rule",
+          "value": "true",
+          "quote": "must be received by the Club's office",
+          "page": 3
+        }
+      ]
+    },
+    {
+      "file": "warranty.docx",
+      "kind": "warranty",
+      "title": "Laptop warranty",
+      "language": "en",
+      "other_party": "Example Electronics",
+      "facts": [
+        {
+          "obligation_id": "laptop",
+          "type": "purchase_date",
+          "value": "2025-05-14",
+          "quote": "Purchased on 14 May 2025"
+        },
+        {
+          "obligation_id": "laptop",
+          "type": "duration",
+          "value": "24",
+          "unit": "months",
+          "quote": "The warranty lasts for 24 months"
+        }
+      ]
+    },
+    {
+      "file": "passport.txt",
+      "kind": "id",
+      "title": "Passport (Utopia)",
+      "language": "en",
+      "facts": [
+        {
+          "obligation_id": "passport",
+          "type": "expiry_date",
+          "value": "2031-05-02",
+          "quote": "Date of expiry: 2 May 2031"
+        }
+      ]
+    },
+    {
+      "file": "phone.txt",
+      "kind": "contract",
+      "title": "Phone contract",
+      "language": "en",
+      "other_party": "Example Mobile",
+      "facts": [
+        {
+          "obligation_id": "phone",
+          "type": "start_date",
+          "value": "2026-04-03",
+          "quote": "Contract start date: 03/04/2026"
+        },
+        {
+          "obligation_id": "phone",
+          "type": "duration",
+          "value": "24",
+          "unit": "months",
+          "quote": "Minimum period: 24 months"
+        },
+        {
+          "obligation_id": "phone",
+          "type": "notice_period",
+          "value": "30",
+          "unit": "days",
+          "quote": "30 days' notice before the end of the minimum period"
+        },
+        {
+          "obligation_id": "phone",
+          "type": "notice_anchor",
+          "value": "end_of_term",
+          "quote": "before the end of the minimum period"
+        }
+      ]
+    },
+    {
+      "file": "broadband-and-tv.txt",
+      "kind": "contract",
+      "title": "Broadband and TV",
+      "language": "en",
+      "other_party": "Example Telecom",
+      "facts": [
+        {
+          "obligation_id": "broadband",
+          "type": "start_date",
+          "value": "2025-09-01",
+          "quote": "The broadband service starts on 1 September 2025"
+        },
+        {
+          "obligation_id": "broadband",
+          "type": "duration",
+          "value": "24",
+          "unit": "months",
+          "quote": "a minimum term of 24 months"
+        },
+        {
+          "obligation_id": "broadband",
+          "type": "notice_period",
+          "value": "30",
+          "unit": "days",
+          "quote": "30 days' notice before the end of the broadband term"
+        },
+        {
+          "obligation_id": "broadband",
+          "type": "notice_anchor",
+          "value": "end_of_term",
+          "quote": "before the end of the broadband term"
+        },
+        {
+          "obligation_id": "tv",
+          "type": "start_date",
+          "value": "2026-02-01",
+          "quote": "The TV package starts on 1 February 2026"
+        },
+        {
+          "obligation_id": "tv",
+          "type": "duration",
+          "value": "12",
+          "unit": "months",
+          "quote": "a minimum term of 12 months"
+        },
+        {
+          "obligation_id": "tv",
+          "type": "notice_period",
+          "value": "14",
+          "unit": "days",
+          "quote": "14 days' notice before the end of the TV term"
+        },
+        {
+          "obligation_id": "tv",
+          "type": "notice_anchor",
+          "value": "end_of_term",
+          "quote": "before the end of the TV term"
+        }
+      ]
+    },
+    {
+      "file": "flat.txt",
+      "kind": "contract",
+      "title": "Flat",
+      "language": "en",
+      "other_party": "Example Homes Ltd",
+      "facts": [
+        {
+          "obligation_id": "flat",
+          "type": "start_date",
+          "value": "2026-07-01",
+          "quote": "The tenancy starts on 1 July 2026"
+        },
+        {
+          "obligation_id": "flat",
+          "type": "duration",
+          "value": "12",
+          "unit": "months",
+          "quote": "a fixed term of 12 months"
+        },
+        {
+          "obligation_id": "flat",
+          "type": "notice_period",
+          "value": "2",
+          "unit": "months",
+          "quote": "two months' notice before the end of the term"
+        },
+        {
+          "obligation_id": "flat",
+          "type": "notice_anchor",
+          "value": "end_of_term",
+          "quote": "before the end of the term"
+        }
+      ]
+    },
+    {
+      "file": "flat-letter.txt",
+      "kind": "contract",
+      "title": "Flat, change of notice",
+      "language": "en",
+      "other_party": "Example Homes Ltd",
+      "amends": "flat.txt",
+      "facts": [
+        {
+          "obligation_id": "flat",
+          "type": "notice_period",
+          "value": "3",
+          "unit": "months",
+          "quote": "three months' notice before the end of the term"
+        }
+      ]
+    },
+    {
+      "file": "car-insurance.txt",
+      "kind": "insurance",
+      "title": "Car insurance",
+      "language": "en",
+      "other_party": "Example Insurance",
+      "facts": [
+        {
+          "obligation_id": "car",
+          "type": "start_date",
+          "value": "2026-03-15",
+          "quote": "Cover starts on 15 March 2026"
+        },
+        {
+          "obligation_id": "car",
+          "type": "end_date",
+          "value": "2027-03-14",
+          "quote": "Cover ends on 14 March 2027"
+        },
+        {
+          "obligation_id": "car",
+          "type": "auto_renews",
+          "value": "true",
+          "quote": "The policy renews automatically"
+        },
+        {
+          "obligation_id": "car",
+          "type": "renewal_length",
+          "value": "12",
+          "unit": "months",
+          "quote": "for a further 12 months"
+        }
+      ]
+    },
+    {
+      "file": "storage.txt",
+      "kind": "contract",
+      "title": "Storage unit",
+      "language": "en",
+      "other_party": "Example Storage",
+      "facts": [
+        {
+          "obligation_id": "storage",
+          "type": "notice_period",
+          "value": "3",
+          "unit": "months",
+          "quote": "three months' notice to the end of a calendar quarter"
+        },
+        {
+          "obligation_id": "storage",
+          "type": "notice_anchor",
+          "value": "end_of_quarter",
+          "quote": "to the end of a calendar quarter"
+        }
+      ]
+    },
+    {
+      "file": "streaming.txt",
+      "kind": "other",
+      "title": "Streaming trial",
+      "language": "en",
+      "other_party": "Example Streaming",
+      "facts": [
+        {
+          "obligation_id": "streaming",
+          "type": "trial_end",
+          "value": "2027-01-06",
+          "quote": "Your free trial ends on 6 January 2027"
+        }
+      ]
+    },
+    {
+      "file": "cleaning.txt",
+      "kind": "contract",
+      "title": "Cleaning service",
+      "language": "en",
+      "other_party": "Example Cleaning Co",
+      "facts": [
+        {
+          "obligation_id": "cleaning",
+          "type": "end_date",
+          "value": "2027-02-26",
+          "quote": "ends on 26 February 2027"
+        },
+        {
+          "obligation_id": "cleaning",
+          "type": "notice_period",
+          "value": "10",
+          "unit": "business_days",
+          "quote": "10 working days' notice before the end of the agreement"
+        },
+        {
+          "obligation_id": "cleaning",
+          "type": "notice_anchor",
+          "value": "end_of_term",
+          "quote": "before the end of the agreement"
+        }
+      ]
+    }
+  ]
+}

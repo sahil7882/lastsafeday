@@ -6,6 +6,7 @@
 pub mod added;
 pub mod check;
 pub mod dates;
+pub mod demo;
 pub mod docx;
 pub mod facts;
 pub mod lang;

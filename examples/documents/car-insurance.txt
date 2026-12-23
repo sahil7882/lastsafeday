@@ -1,0 +1,6 @@
+Example Insurance - Car policy schedule
+
+Cover starts on 15 March 2026.
+Cover ends on 14 March 2027.
+The policy renews automatically for a further 12 months.
+We will write to you with the new price before the renewal.

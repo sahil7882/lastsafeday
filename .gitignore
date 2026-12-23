@@ -3,5 +3,6 @@
 # Real documents and results stay out of git
 /private/
 lastsafeday/
+lastsafeday-demo/
 !/skills/lastsafeday/
 facts.json

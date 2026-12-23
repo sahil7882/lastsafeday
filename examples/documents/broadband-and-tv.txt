@@ -1,0 +1,9 @@
+Example Telecom - Order confirmation
+
+1. Broadband
+The broadband service starts on 1 September 2025 for a minimum term of 24 months.
+To cancel broadband, you must give 30 days' notice before the end of the broadband term.
+
+2. TV package
+The TV package starts on 1 February 2026 for a minimum term of 12 months.
+To cancel TV, you must give 14 days' notice before the end of the TV term.
