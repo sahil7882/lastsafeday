@@ -630,9 +630,8 @@ fn rule_3_a_trial_is_not_the_contract() {
 }
 
 #[test]
-fn a_trial_with_a_start_date_asks_nothing_more() {
-    let text =
-        "Your free trial started on 7 December 2026. Your free trial ends on 6 January 2027.";
+fn a_trial_without_a_contract_term_asks_nothing_more() {
+    let text = "Your free trial started on 7 December 2026. Your free trial ends on 6 January 2027. After that you pay 12.99 a month.";
     let facts = vec![
         fact(
             "start_date",
@@ -645,6 +644,12 @@ fn a_trial_with_a_start_date_asks_nothing_more() {
             "2027-01-06",
             None,
             "free trial ends on 6 January 2027",
+        ),
+        fact(
+            "auto_renews",
+            "true",
+            None,
+            "After that you pay 12.99 a month",
         ),
     ];
     let o = check_docs(vec![doc("a.txt", facts)], &[("a.txt", text)], TODAY);
