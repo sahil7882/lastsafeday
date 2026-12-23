@@ -590,3 +590,86 @@ fn notice_they_give_you_is_not_your_notice() {
         assert_ne!(o.status, Status::Ready, "{clause}");
     }
 }
+
+/// Reports a start date and a length, and returns the only result.
+fn started(text: &str, start_quote: &str, length: &str, length_quote: &str) -> Outcome {
+    let facts = vec![
+        fact("start_date", "2026-05-01", None, start_quote),
+        fact("duration", length, Some("months"), length_quote),
+    ];
+    let mut o = check_docs(vec![doc("a.txt", facts)], &[("a.txt", text)], TODAY);
+    assert_eq!(o.len(), 1, "{o:#?}");
+    o.remove(0)
+}
+
+#[test]
+fn rule_3_a_trial_is_not_the_contract() {
+    let o = started(
+        "Your free trial starts on 1 May 2026. The plan has a minimum term of 12 months.",
+        "starts on 1 May 2026",
+        "12",
+        "a minimum term of 12 months",
+    );
+    assert_eq!(o.status, Status::Check, "{o:#?}");
+    let o = started(
+        "The plan starts on 1 May 2026. The free trial lasts for 2 months.",
+        "The plan starts on 1 May 2026",
+        "2",
+        "lasts for 2 months",
+    );
+    assert_eq!(o.status, Status::Check, "{o:#?}");
+    // A trial mentioned elsewhere doesn't get in the way.
+    let o = started(
+        "Your free trial starts on 1 April 2026. The plan starts on 1 May 2026 for a term of 12 months.",
+        "The plan starts on 1 May 2026",
+        "12",
+        "a term of 12 months",
+    );
+    assert_eq!(o.status, Status::Ready, "{o:#?}");
+    assert_eq!(o.date, Some(date(2027, 4, 30)));
+}
+
+#[test]
+fn a_trial_with_a_start_date_asks_nothing_more() {
+    let text =
+        "Your free trial started on 7 December 2026. Your free trial ends on 6 January 2027.";
+    let facts = vec![
+        fact(
+            "start_date",
+            "2026-12-07",
+            None,
+            "free trial started on 7 December 2026",
+        ),
+        fact(
+            "trial_end",
+            "2027-01-06",
+            None,
+            "free trial ends on 6 January 2027",
+        ),
+    ];
+    let o = check_docs(vec![doc("a.txt", facts)], &[("a.txt", text)], TODAY);
+    assert_eq!(o.len(), 1, "{o:#?}");
+    assert_eq!(
+        (o[0].status, o[0].action),
+        (Status::Ready, Action::TrialEnds)
+    );
+    // With more than the trial, the contract still gets its own result.
+    let text = "Your free trial ends on 6 January 2027. The plan starts on 7 January 2027 for a term of 12 months.";
+    let facts = vec![
+        fact(
+            "trial_end",
+            "2027-01-06",
+            None,
+            "free trial ends on 6 January 2027",
+        ),
+        fact(
+            "start_date",
+            "2027-01-07",
+            None,
+            "The plan starts on 7 January 2027",
+        ),
+        fact("duration", "12", Some("months"), "a term of 12 months"),
+    ];
+    let o = check_docs(vec![doc("a.txt", facts)], &[("a.txt", text)], TODAY);
+    assert_eq!(o.len(), 2, "{o:#?}");
+}

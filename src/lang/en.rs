@@ -360,10 +360,11 @@ fn classify_date(
     if negated(text, s.start, cue.start) {
         return None;
     }
-    let class = if class == DateClass::End && TRIAL.is_match(whole) {
-        DateClass::TrialEnd
-    } else {
-        class
+    // A trial's dates aren't the contract's dates.
+    let class = match class {
+        DateClass::End if TRIAL.is_match(whole) => DateClass::TrialEnd,
+        DateClass::Start if TRIAL.is_match(whole) => DateClass::Other,
+        class => class,
     };
     Some((class, cue))
 }
@@ -417,14 +418,12 @@ fn classify_period(text: &str, span: &Range<usize>) -> Option<(PeriodClass, Rang
     };
     let theirs = (OTHER_PARTY.is_match(whole) && !YOUR_SIDE.is_match(whole))
         || NOTICE_TO_YOU.is_match(whole);
-    Some((
-        if class == PeriodClass::Notice && theirs {
-            PeriodClass::Other
-        } else {
-            class
-        },
-        cue,
-    ))
+    let class = match class {
+        PeriodClass::Notice if theirs => PeriodClass::Other,
+        PeriodClass::Duration if TRIAL.is_match(whole) => PeriodClass::Other,
+        class => class,
+    };
+    Some((class, cue))
 }
 
 fn find_periods(text: &str) -> Vec<(Range<usize>, Period)> {

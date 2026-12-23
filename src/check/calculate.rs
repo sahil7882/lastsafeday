@@ -94,7 +94,10 @@ impl Calculator<'_> {
             && self.g.facts.iter().all(|(_, f)| {
                 matches!(
                     f.fact_type,
-                    FactType::TrialEnd | FactType::NoticeMethod | FactType::ReceivedByRule
+                    FactType::TrialEnd
+                        | FactType::StartDate
+                        | FactType::NoticeMethod
+                        | FactType::ReceivedByRule
                 )
             });
         if !only_trial {
