@@ -21,13 +21,45 @@ pub struct Source {
     pub paged: bool,
 }
 
+impl Source {
+    pub fn unreadable(why: &str) -> Self {
+        Self {
+            content: Content::Unreadable(why.into()),
+            paged: false,
+        }
+    }
+}
+
+/// The text with a heading for each file and PDF page. Control characters are
+/// left out, because document text must not be able to control the terminal.
+pub fn printable(name: &str, source: &Source) -> String {
+    let heading = |page: Option<usize>| match page {
+        Some(p) => format!("=== {name}, page {p} ==="),
+        None => format!("=== {name} ==="),
+    };
+    let note = |text: &str| format!("{}\n({text})\n\n", heading(None));
+    let text = match &source.content {
+        Content::Text(pages) => pages
+            .iter()
+            .enumerate()
+            .map(|(i, text)| {
+                let page = source.paged.then_some(i + 1);
+                format!("{}\n{}\n\n", heading(page), text.trim())
+            })
+            .collect(),
+        Content::Photo => note("This is a photo, so it has no text to print."),
+        Content::Scan => note("This is a scan, so it has no text to print."),
+        Content::Unreadable(why) => note(&format!("The program couldn't read this file: {why}")),
+    };
+    text.chars()
+        .filter(|c| matches!(c, '\n' | '\t') || !c.is_control())
+        .collect()
+}
+
 /// Reads `file` inside `folder`. Names that point outside the folder are
 /// refused, because the names come from an AI that read untrusted documents.
 pub fn read(folder: &Path, file: &str) -> Source {
-    let bad = |why: &str| Source {
-        content: Content::Unreadable(why.into()),
-        paged: false,
-    };
+    let bad = Source::unreadable;
     let relative = Path::new(file);
     if file.is_empty()
         || !relative

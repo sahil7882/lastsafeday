@@ -24,6 +24,11 @@ enum Command {
         #[arg(long)]
         today: Option<Date>,
     },
+    /// Print a document's text, as the checks see it. Copy quotes from here.
+    Text {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
     /// Add a date by hand, with no AI.
     Add {
         title: String,
@@ -64,6 +69,10 @@ fn main() -> Result<()> {
             }
             finish(&folder, vec![], today)
         }
+        Command::Text { files } => {
+            print_text(&files);
+            Ok(())
+        }
         Command::Demo => {
             let facts = demo::write(Path::new("."))?;
             println!(
@@ -80,17 +89,35 @@ fn run_check(path: &Path, today: Date) -> Result<()> {
         std::fs::read_to_string(path).with_context(|| format!("can't read {}", path.display()))?;
     let facts: FactsFile = serde_json::from_str(&text)
         .with_context(|| format!("{} doesn't follow the facts format", path.display()))?;
-    let folder = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    // Damaged files are reported in the results, not as a crash message.
-    std::panic::set_hook(Box::new(|_| {}));
-    let outcomes = check::run(&facts, &|f| read::read(folder, f), today);
-    let _ = std::panic::take_hook();
+    let folder = folder_of(path);
+    let outcomes = quietly(|| check::run(&facts, &|f| read::read(folder, f), today));
     finish(folder, outcomes, today)?;
     std::fs::write(folder.join("lastsafeday").join(".checked"), "")?;
     Ok(())
+}
+
+fn print_text(files: &[PathBuf]) {
+    for path in files {
+        let source = path.file_name().and_then(|n| n.to_str()).map_or_else(
+            || read::Source::unreadable("it has no usable file name"),
+            |name| quietly(|| read::read(folder_of(path), name)),
+        );
+        print!("{}", read::printable(&path.display().to_string(), &source));
+    }
+}
+
+fn folder_of(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+/// Damaged files are reported in the results, not as a crash message.
+fn quietly<T>(f: impl FnOnce() -> T) -> T {
+    std::panic::set_hook(Box::new(|_| {}));
+    let result = f();
+    let _ = std::panic::take_hook();
+    result
 }
 
 fn finish(folder: &Path, mut outcomes: Vec<check::Outcome>, today: Date) -> Result<()> {
