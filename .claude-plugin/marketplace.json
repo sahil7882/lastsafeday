@@ -1,0 +1,12 @@
+{
+  "name": "lastsafeday",
+  "description": "Finds the last safe day to act in your paperwork",
+  "owner": { "name": "Sahil", "url": "https://github.com/sahil7882" },
+  "plugins": [
+    {
+      "name": "lastsafeday",
+      "source": "./",
+      "description": "Finds the last safe day to act in your contracts, warranties and IDs"
+    }
+  ]
+}

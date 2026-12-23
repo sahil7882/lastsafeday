@@ -6,8 +6,8 @@
 Finds the last safe day to act in your paperwork: when to cancel a contract before it renews, when a warranty
 ends, when a passport expires. Every date comes with the sentence it was based on.
 
-> **Early development.** The part that checks facts and calculates dates works. The part where an AI reads
-> your documents is being built, so for now you write the facts file yourself.
+> **Experimental.** Tested only on made-up English documents so far. Compare every date with the original
+> before you rely on it.
 
 ![Report with a gym contract to cancel by 30 December 2026, a laptop warranty, and a phone contract whose date needs an answer](docs/images/report.png)
 
@@ -28,13 +28,29 @@ An AI is good at reading a contract and bad at being trusted with a date. So the
 You get a report, a calendar file with reminders, and a draft cancellation letter for contracts that are READY.
 Nothing is ever sent for you.
 
-## Try it
+## Install
 
 You need [Rust](https://rustup.rs). The first build takes a few minutes.
 
 ```bash
 cargo install --git https://github.com/sahil7882/lastsafeday
 ```
+
+## Use it with Claude Code
+
+The plugin lets Claude read your documents and write the facts, which the program then checks. Type this in
+[Claude Code](https://code.claude.com):
+
+```
+/plugin marketplace add sahil7882/lastsafeday
+/plugin install lastsafeday@lastsafeday
+```
+
+Then ask in your own words, such as "What do I need to cancel in ~/Documents/contracts, and by when?", or run
+`/lastsafeday:lastsafeday ~/Documents/contracts`. It needs no API key. Claude Code sends the documents it reads to
+Anthropic.
+
+## Use it without an AI
 
 See it work on ten made-up cases, with no AI and no documents of your own:
 
@@ -82,8 +98,11 @@ It reads PDF, Word (`.docx`) and text files. Dates from photos and scans are alw
 
 ## Privacy
 
-The program works on your computer and makes no network connections. ID numbers are removed from quotes before
-anything is written. When AI reading is added, documents will go to the AI you choose, and this page will say so.
+- The program works on your computer and makes no network connections.
+- With the plugin, Claude Code sends the documents it reads to Anthropic, under the terms of your Claude account.
+  Leave out anything you don't want to send.
+- ID numbers are removed from quotes before a report, calendar or letter is written. The plugin deletes its
+  `facts.json` when a document is an ID.
 
 ## Limits
 
