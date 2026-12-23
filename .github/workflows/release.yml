@@ -72,6 +72,8 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           mkdir dist
+          # Without this, Windows needs the Visual C++ runtime, which many computers don't have.
+          [ "$RUNNER_OS" != Windows ] || export RUSTFLAGS="-C target-feature=+crt-static"
           for target in $TARGETS; do
             rustup target add "$target"
             cargo build --release --locked --target "$target"
@@ -81,6 +83,7 @@ jobs:
             try=$(mktemp -d)
             (cd "$try" && "$bin" demo) | tee demo.txt
             grep -q 'READY   Gym contract .*cancel by 30 Dec 2026' demo.txt
+            if grep -qai 'vcruntime140' "$bin"; then echo "It needs the Visual C++ runtime"; exit 1; fi
             name="lastsafeday-$target"
             mkdir "$name"
             cp "$bin" README.md LICENSE THIRD-PARTY-LICENSES.txt "$name"
