@@ -638,56 +638,6 @@ fn rule_3_a_trial_is_not_the_contract() {
     assert_eq!(o.date, Some(date(2027, 4, 30)));
 }
 
-#[test]
-fn a_trial_without_a_contract_term_asks_nothing_more() {
-    let text = "Your free trial started on 7 December 2026. Your free trial ends on 6 January 2027. After that you pay 12.99 a month.";
-    let facts = vec![
-        fact(
-            "start_date",
-            "2026-12-07",
-            None,
-            "free trial started on 7 December 2026",
-        ),
-        fact(
-            "trial_end",
-            "2027-01-06",
-            None,
-            "free trial ends on 6 January 2027",
-        ),
-        fact(
-            "auto_renews",
-            "true",
-            None,
-            "After that you pay 12.99 a month",
-        ),
-    ];
-    let o = check_docs(vec![doc("a.txt", facts)], &[("a.txt", text)], TODAY);
-    assert_eq!(o.len(), 1, "{o:#?}");
-    assert_eq!(
-        (o[0].status, o[0].action),
-        (Status::Ready, Action::TrialEnds)
-    );
-    // With more than the trial, the contract still gets its own result.
-    let text = "Your free trial ends on 6 January 2027. The plan starts on 7 January 2027 for a term of 12 months.";
-    let facts = vec![
-        fact(
-            "trial_end",
-            "2027-01-06",
-            None,
-            "free trial ends on 6 January 2027",
-        ),
-        fact(
-            "start_date",
-            "2027-01-07",
-            None,
-            "The plan starts on 7 January 2027",
-        ),
-        fact("duration", "12", Some("months"), "a term of 12 months"),
-    ];
-    let o = check_docs(vec![doc("a.txt", facts)], &[("a.txt", text)], TODAY);
-    assert_eq!(o.len(), 2, "{o:#?}");
-}
-
 fn answer(t: &str, typed: &str) -> Answer {
     let t = lastsafeday::answers::parse_fact(t).unwrap();
     Answer::new("gym.txt".into(), "gym".into(), t, typed).unwrap()
@@ -845,4 +795,54 @@ fn answers_that_make_no_sense_are_refused() {
     for typed in ["10 business days", "10 business_days", "1 month"] {
         answer("notice-period", typed);
     }
+}
+
+#[test]
+fn a_trial_without_a_contract_term_asks_nothing_more() {
+    let text = "Your free trial started on 7 December 2026. Your free trial ends on 6 January 2027. After that you pay 12.99 a month.";
+    let facts = vec![
+        fact(
+            "start_date",
+            "2026-12-07",
+            None,
+            "free trial started on 7 December 2026",
+        ),
+        fact(
+            "trial_end",
+            "2027-01-06",
+            None,
+            "free trial ends on 6 January 2027",
+        ),
+        fact(
+            "auto_renews",
+            "true",
+            None,
+            "After that you pay 12.99 a month",
+        ),
+    ];
+    let o = check_docs(vec![doc("a.txt", facts)], &[("a.txt", text)], TODAY);
+    assert_eq!(o.len(), 1, "{o:#?}");
+    assert_eq!(
+        (o[0].status, o[0].action),
+        (Status::Ready, Action::TrialEnds)
+    );
+    // With more than the trial, the contract still gets its own result.
+    let text = "Your free trial ends on 6 January 2027. The plan starts on 7 January 2027 for a term of 12 months.";
+    let facts = vec![
+        fact(
+            "trial_end",
+            "2027-01-06",
+            None,
+            "free trial ends on 6 January 2027",
+        ),
+        fact(
+            "start_date",
+            "2027-01-07",
+            None,
+            "The plan starts on 7 January 2027",
+        ),
+        fact("duration", "12", Some("months"), "a term of 12 months"),
+    ];
+    let o = check_docs(vec![doc("a.txt", facts)], &[("a.txt", text)], TODAY);
+    assert_eq!(o.len(), 2, "{o:#?}");
 }

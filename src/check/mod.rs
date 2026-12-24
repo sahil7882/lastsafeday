@@ -91,13 +91,6 @@ pub struct Outcome {
     pub reminders: Vec<Reminder>,
 }
 
-/// The original document and id behind each result.
-pub fn obligations(input: &FactsFile) -> Vec<(&Document, String)> {
-    let docs = &input.documents;
-    let groups = group::outline(docs);
-    groups.into_iter().map(|g| (&docs[g.root], g.id)).collect()
-}
-
 pub fn run(
     input: &FactsFile,
     answers: &[Answer],
@@ -155,6 +148,13 @@ fn empty(d: &Document, problem: Option<String>) -> Outcome {
         evidence: vec![],
         reminders: vec![],
     }
+}
+
+/// The original document and id behind each result.
+pub fn obligations(input: &FactsFile) -> Vec<(&Document, String)> {
+    let docs = &input.documents;
+    let groups = group::outline(docs);
+    groups.into_iter().map(|g| (&docs[g.root], g.id)).collect()
 }
 
 fn clean_title(d: &Document) -> String {

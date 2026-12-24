@@ -304,38 +304,6 @@ fn demo_runs_again_but_never_overwrites_changes() {
     assert!(!f.0.join("lastsafeday-demo/flat.txt").exists());
 }
 
-#[test]
-fn text_prints_what_the_checks_see() {
-    let f = Folder::new("text");
-    f.sample("gym.pdf").sample("warranty.docx");
-    f.file("bad.docx", "not word")
-        .file("photo.jpg", "x")
-        .file("codes.txt", "ends \u{1b}[31mon 1 May 2027");
-    let files = [
-        "gym.pdf",
-        "warranty.docx",
-        "bad.docx",
-        "photo.jpg",
-        "codes.txt",
-        "gone.txt",
-    ];
-    let (ok, text) = f.run(&[&["text"], &files[..]].concat());
-    assert!(ok, "{text}");
-    for want in [
-        "=== gym.pdf, page 2 ===",
-        "=== warranty.docx ===\nLaptop Warranty Certificate",
-        "Purchased on 14 May 2025",
-        "=== bad.docx ===\n(The program couldn't read this file",
-        "=== photo.jpg ===\n(This is a photo",
-        "ends [31mon 1 May 2027",
-        "=== gone.txt ===\n(The program couldn't read this file: file not found)",
-    ] {
-        assert!(text.contains(want), "{want}\n{text}");
-    }
-    assert!(!text.contains('\u{1b}'), "{text}");
-    assert!(!f.run(&["text"]).0);
-}
-
 const PHONE: &str = "Contract start date: 03/04/2026\nMinimum period: 24 months\n\
 You can cancel by giving 30 days' notice before the end of the minimum period.\n";
 
@@ -409,4 +377,36 @@ fn no_command_is_suggested_for_an_unsafe_id() {
         assert!(text.contains("ANSWER"), "{text}");
         assert!(!text.contains("Answer with"), "{text}");
     }
+}
+
+#[test]
+fn text_prints_what_the_checks_see() {
+    let f = Folder::new("text");
+    f.sample("gym.pdf").sample("warranty.docx");
+    f.file("bad.docx", "not word")
+        .file("photo.jpg", "x")
+        .file("codes.txt", "ends \u{1b}[31mon 1 May 2027");
+    let files = [
+        "gym.pdf",
+        "warranty.docx",
+        "bad.docx",
+        "photo.jpg",
+        "codes.txt",
+        "gone.txt",
+    ];
+    let (ok, text) = f.run(&[&["text"], &files[..]].concat());
+    assert!(ok, "{text}");
+    for want in [
+        "=== gym.pdf, page 2 ===",
+        "=== warranty.docx ===\nLaptop Warranty Certificate",
+        "Purchased on 14 May 2025",
+        "=== bad.docx ===\n(The program couldn't read this file",
+        "=== photo.jpg ===\n(This is a photo",
+        "ends [31mon 1 May 2027",
+        "=== gone.txt ===\n(The program couldn't read this file: file not found)",
+    ] {
+        assert!(text.contains(want), "{want}\n{text}");
+    }
+    assert!(!text.contains('\u{1b}'), "{text}");
+    assert!(!f.run(&["text"]).0);
 }
