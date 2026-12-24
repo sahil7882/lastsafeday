@@ -81,15 +81,6 @@ pub struct Outcome {
     pub reminders: Vec<Reminder>,
 }
 
-impl Outcome {
-    pub fn full_title(&self) -> String {
-        match &self.part {
-            Some(part) => format!("{} ({part})", self.title),
-            None => self.title.clone(),
-        }
-    }
-}
-
 pub fn run(input: &FactsFile, read: &dyn Fn(&str) -> Source, today: Date) -> Vec<Outcome> {
     let docs = &input.documents;
     let checked: Vec<Checked> = docs
@@ -130,6 +121,15 @@ fn name_parts(out: &mut [Outcome]) {
     for o in out {
         if names.iter().any(|(t, id)| *t == o.title && *id != o.id) {
             o.part = Some(o.id.replace(['-', '_'], " "));
+        }
+    }
+}
+
+impl Outcome {
+    pub fn full_title(&self) -> String {
+        match &self.part {
+            Some(part) => format!("{} ({part})", self.title),
+            None => self.title.clone(),
         }
     }
 }
