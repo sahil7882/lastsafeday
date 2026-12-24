@@ -76,7 +76,8 @@ impl std::fmt::Display for Period {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum Anchor {
     EndOfTerm,
     EndOfMonth,
@@ -86,6 +87,17 @@ pub enum Anchor {
 }
 
 impl Anchor {
+    /// The name in the facts format.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::EndOfTerm => "end_of_term",
+            Self::EndOfMonth => "end_of_month",
+            Self::EndOfQuarter => "end_of_quarter",
+            Self::EndOfYear => "end_of_year",
+            Self::AnyTime => "any_time",
+        }
+    }
+
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
             "end_of_term" => Self::EndOfTerm,

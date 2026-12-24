@@ -1,0 +1,326 @@
+//! Runs `scan` against a fake Ollama that records what it is sent.
+
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let p =
+            std::env::temp_dir().join(format!("lastsafeday-scan-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&p).unwrap();
+        Self(p)
+    }
+    fn file(&self, name: &str, text: &str) -> &Self {
+        let path = self.0.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+        self
+    }
+    fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.0.join(name)).unwrap()
+    }
+    fn scan(&self, port: u16, more: &[&str]) -> (bool, String) {
+        let out = Command::new(env!("CARGO_BIN_EXE_lastsafeday"))
+            .current_dir(&self.0)
+            .args(["scan", "--today", "2026-12-10", "--port", &port.to_string()])
+            .args(more)
+            // Documents must not go through a proxy.
+            .env("HTTP_PROXY", "http://127.0.0.1:9")
+            .env("ALL_PROXY", "http://127.0.0.1:9")
+            .env("OLLAMA_API_BASE_URL", "http://127.0.0.1:9")
+            .output()
+            .unwrap();
+        let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+        text.push_str(&String::from_utf8_lossy(&out.stderr));
+        (out.status.success(), text)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+type Requests = Arc<Mutex<Vec<Value>>>;
+
+/// Answers each chat request with the first reply whose key is in the document.
+fn ollama(replies: Vec<(&'static str, Value)>) -> (u16, Requests) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let requests = Requests::default();
+    let log = Arc::clone(&requests);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            reader.read_line(&mut first).unwrap();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line.trim().is_empty() {
+                    break;
+                }
+                if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+                    length = n.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let reply = if first.starts_with("GET /api/tags ") {
+                json!({"models": [
+                    {"name": "qwen3.5:4b", "model": "qwen3.5:4b"},
+                    {"name": "far", "model": "far", "remote_host": "https://ollama.com:443"}
+                ]})
+            } else {
+                assert!(first.starts_with("POST /api/chat "), "{first}");
+                let sent: Value = serde_json::from_slice(&body).unwrap();
+                let messages = sent["messages"].to_string();
+                let found = replies.iter().find(|(key, _)| messages.contains(key));
+                log.lock().unwrap().push(sent);
+                found.unwrap().1.clone()
+            };
+            let reply = reply.to_string();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
+            )
+            .unwrap();
+        }
+    });
+    (port, requests)
+}
+
+fn says(reason: &str, content: &str) -> Value {
+    json!({
+        "model": "qwen3.5:4b", "created_at": "2026-12-10T00:00:00Z", "done": true, "done_reason": reason,
+        "message": {"role": "assistant", "content": content},
+        "prompt_eval_count": 1, "eval_count": 1
+    })
+}
+
+const GYM: &str = "GYM. Gym Ltd. The membership begins on 1 March 2026 for a term of 12 months. \
+You may cancel by giving 60 days' notice before the end of the term.";
+
+/// The filled-in form. Each contract is a name and its facts.
+fn form(kind: &str, party: Value, contracts: &[(&str, Value)]) -> Value {
+    let contracts: Vec<Value> = contracts
+        .iter()
+        .map(|(about, facts)| json!({"about": about, "facts": facts}))
+        .collect();
+    json!({
+        "all_sentences_with_dates_or_periods": [], "changes_an_earlier_contract": false,
+        "kind": kind, "title": format!("My {kind}"), "other_party": party, "language": "en",
+        "contracts": contracts
+    })
+}
+
+fn gym_form() -> Value {
+    let facts = json!([
+        {"fact": "start_date", "quote": "The membership begins on 1 March 2026", "value": "2026-03-01"},
+        {"fact": "duration", "quote": "a term of 12 months", "value": 12, "unit": "months"},
+        {"fact": "notice_period", "quote": "60 days' notice before the end of the term", "value": 60, "unit": "days"},
+        {"fact": "notice_counts_back_to", "quote": "before the end of the term", "value": "end_of_term"}
+    ]);
+    form("contract", json!("Gym Ltd"), &[("gym", facts)])
+}
+
+fn gym() -> Value {
+    says("stop", &gym_form().to_string())
+}
+
+#[test]
+fn documents_are_read_checked_and_saved() {
+    let f = Folder::new("good");
+    f.file("sub/gym.txt", GYM)
+        .file("photo.jpg", "x")
+        .file("notes.csv", "x")
+        .file(".hidden/a.txt", "x")
+        .file("lastsafeday/old.txt", "x");
+    let (port, requests) = ollama(vec![("GYM", gym())]);
+    let (ok, text) = f.scan(port, &[]);
+    assert!(ok, "{text}");
+    assert!(text.contains("READY   My contract"), "{text}");
+    assert!(text.contains("cancel by 30 Dec 2026"), "{text}");
+    assert!(text.contains("Reading 2 of 2: sub/gym.txt"), "{text}");
+    assert!(text.contains("scan can't read photos yet"), "{text}");
+    assert!(f.read("facts.json").contains("sub/gym.txt"));
+
+    let sent = requests.lock().unwrap();
+    let [sent] = sent.as_slice() else {
+        panic!("{sent:?}")
+    };
+    assert_eq!(sent["model"], "qwen3.5:4b");
+    assert_eq!(sent["stream"], false);
+    assert_eq!(sent["think"], false);
+    assert_eq!(sent["truncate"], false);
+    assert_eq!(sent["shift"], false);
+    assert_eq!(sent["options"]["num_ctx"], 8192);
+    assert_eq!(sent["options"]["temperature"].as_f64(), Some(0.0));
+    assert!(sent.get("tools").is_none(), "{sent}");
+    let format = sent["format"].to_string();
+    assert!(!format.contains("$ref"), "{format}");
+    // The model fills in the fields in this order.
+    let order: Vec<_> = ["all_sentences", "contracts\"", "\"about", "\"facts"]
+        .iter()
+        .map(|k| format.find(k).unwrap())
+        .collect();
+    assert!(order.is_sorted(), "{format}");
+    assert_eq!(sent["messages"][0]["role"], "system");
+    assert!(
+        sent["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .contains(GYM)
+    );
+}
+
+#[test]
+fn earlier_facts_are_only_replaced_when_asked() {
+    let f = Folder::new("replace");
+    f.file("gym.txt", GYM).file("facts.json", "mine");
+    let (port, requests) = ollama(vec![("GYM", gym())]);
+    let (ok, text) = f.scan(port, &[]);
+    assert!(!ok && text.contains("--replace"), "{text}");
+    assert_eq!(f.read("facts.json"), "mine");
+    assert!(requests.lock().unwrap().is_empty());
+    let (ok, text) = f.scan(port, &["--replace"]);
+    assert!(ok && f.read("facts.json").contains("gym.txt"), "{text}");
+}
+
+#[test]
+fn unusable_replies_become_questions_and_the_rest_goes_on() {
+    let f = Folder::new("bad");
+    f.file("a.txt", "CUT")
+        .file("b.txt", "PROSE")
+        .file("c.txt", GYM);
+    let (port, _) = ollama(vec![
+        ("CUT", says("length", "{\"kind\": \"contract\"")),
+        ("PROSE", says("stop", "I think it ends in May.")),
+        ("GYM", gym()),
+    ]);
+    let (ok, text) = f.scan(port, &[]);
+    assert!(ok, "{text}");
+    assert!(text.contains("its reply was too long"), "{text}");
+    assert!(text.contains("doesn't follow the facts format"), "{text}");
+    assert_eq!(text.matches("ANSWER").count(), 2, "{text}");
+    assert_eq!(text.matches("READY").count(), 1, "{text}");
+}
+
+#[test]
+fn id_numbers_are_not_saved() {
+    let f = Folder::new("id");
+    let line = "Passport No. X1234567. Date of expiry: 2 May 2031.";
+    f.file("passport.txt", line);
+    let facts = json!([{"fact": "expiry_date", "quote": line, "value": "2031-05-02"}]);
+    let mut reading = form("id", json!(""), &[("passport X1234567", facts)]);
+    reading["title"] = json!("Passport X1234567");
+    let (port, _) = ollama(vec![("Passport", says("stop", &reading.to_string()))]);
+    let (ok, text) = f.scan(port, &[]);
+    assert!(ok && text.contains("2 May 2031"), "{text}");
+    for saved in [
+        text,
+        f.read("facts.json"),
+        f.read("lastsafeday/report.html"),
+    ] {
+        assert!(!saved.contains("1234567"), "{saved}");
+    }
+}
+
+#[test]
+fn nothing_is_read_without_a_local_model() {
+    let f = Folder::new("remote");
+    f.file("gym.txt", GYM);
+    let (port, requests) = ollama(vec![("GYM", gym())]);
+    let (ok, text) = f.scan(port, &["--model", "far"]);
+    assert!(!ok && text.contains("Ollama's servers"), "{text}");
+    let (ok, text) = f.scan(port, &["--model", "missing"]);
+    assert!(!ok && text.contains("ollama pull missing"), "{text}");
+    assert!(requests.lock().unwrap().is_empty());
+    // Port 9 is never Ollama.
+    let (ok, text) = f.scan(9, &[]);
+    assert!(!ok && text.contains("https://ollama.com"), "{text}");
+    assert!(!f.0.join("facts.json").exists());
+}
+
+const LETTER: &str = "LETTER from Gym Ltd. Change to your contract: from now on, you must give \
+90 days' notice before the end of the term.";
+
+/// A folder with the gym contract and a letter, and what the AI says about the letter.
+fn with_letter(name: &str, letter: &str, flagged: bool, more: &[(&str, &str)]) -> String {
+    let f = Folder::new(name);
+    f.file("gym.txt", GYM).file("letter.txt", letter);
+    for (file, text) in more {
+        f.file(file, text);
+    }
+    let facts = json!([{
+        "fact": "notice_period", "quote": "90 days' notice before the end of the term",
+        "value": 90, "unit": "days"
+    }]);
+    let mut reading = form("contract", json!("Gym Ltd"), &[("membership", facts)]);
+    reading["changes_an_earlier_contract"] = json!(flagged);
+    let (port, _) = ollama(vec![
+        ("LETTER", says("stop", &reading.to_string())),
+        ("GYM", gym()),
+    ]);
+    let (ok, text) = f.scan(port, &[]);
+    assert!(ok, "{text}");
+    text
+}
+
+#[test]
+fn a_letter_changes_the_contract() {
+    // 90 days before 28 February 2027.
+    let text = with_letter("letter", LETTER, true, &[]);
+    assert!(text.contains("30 Nov 2026"), "{text}");
+    assert!(!text.contains("30 Dec 2026"), "{text}");
+}
+
+#[test]
+fn an_unclear_letter_never_leaves_the_old_date_ready() {
+    let plain = LETTER.replace("Change to your contract: from", "From");
+    let cases = [
+        // The AI missed it, or its words don't show it.
+        ("missed", LETTER, false, vec![]),
+        ("words", plain.as_str(), true, vec![]),
+        // Two contracts with the same company.
+        ("two", LETTER, true, vec![("other.txt", GYM)]),
+    ];
+    for (name, letter, flagged, more) in cases {
+        let text = with_letter(name, letter, flagged, &more);
+        assert!(!text.contains("READY"), "{name}: {text}");
+        assert!(text.contains("may change this document"), "{name}: {text}");
+    }
+}
+
+#[test]
+fn a_letter_from_someone_else_changes_nothing() {
+    let letter = LETTER.replace("Gym Ltd", "Pool Ltd");
+    let text = with_letter("else", &letter, false, &[]);
+    assert!(text.contains("cancel by 30 Dec 2026"), "{text}");
+    assert_eq!(text.matches("READY").count(), 1, "{text}");
+}
+
+#[test]
+fn two_contracts_never_share_an_id() {
+    let mut reading = gym_form();
+    let again = reading["contracts"][0].clone();
+    reading["contracts"].as_array_mut().unwrap().push(again);
+    let r = lastsafeday::ai::parse(&reading.to_string()).unwrap();
+    let ids: Vec<_> = r.facts.iter().map(|f| f.obligation_id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "gym", "gym", "gym", "gym", "gym-2", "gym-2", "gym-2", "gym-2"
+        ]
+    );
+}
