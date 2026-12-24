@@ -77,6 +77,8 @@ pub struct Outcome {
     pub id: String,
     pub file: String,
     pub title: String,
+    /// Tells apart results with the same title, such as two contracts in one document.
+    pub part: Option<String>,
     /// Only set if the name is in the document.
     pub other_party: Option<String>,
     pub status: Status,
@@ -123,8 +125,30 @@ pub fn run(
             out.push(empty(d, checked[i].problem.clone()));
         }
     }
+    name_parts(&mut out);
     out.sort_by_key(|o| (o.date.is_none(), o.date));
     out
+}
+
+fn name_parts(out: &mut [Outcome]) {
+    let names: Vec<(String, String)> = out
+        .iter()
+        .map(|o| (o.title.clone(), o.id.clone()))
+        .collect();
+    for o in out {
+        if names.iter().any(|(t, id)| *t == o.title && *id != o.id) {
+            o.part = Some(o.id.replace(['-', '_'], " "));
+        }
+    }
+}
+
+impl Outcome {
+    pub fn full_title(&self) -> String {
+        match &self.part {
+            Some(part) => format!("{} ({part})", self.title),
+            None => self.title.clone(),
+        }
+    }
 }
 
 fn empty(d: &Document, problem: Option<String>) -> Outcome {
@@ -134,6 +158,7 @@ fn empty(d: &Document, problem: Option<String>) -> Outcome {
         id: d.file.clone(),
         file: d.file.clone(),
         title: clean_title(d),
+        part: None,
         other_party: None,
         status: Status::Answer,
         action: Action::Unknown,

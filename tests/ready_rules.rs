@@ -846,3 +846,22 @@ fn a_trial_without_a_contract_term_asks_nothing_more() {
     let o = check_docs(vec![doc("a.txt", facts)], &[("a.txt", text)], TODAY);
     assert_eq!(o.len(), 2, "{o:#?}");
 }
+
+#[test]
+fn results_with_the_same_title_are_told_apart() {
+    let text = "The phone ends on 1 May 2027. The tablet ends on 1 June 2027.";
+    let end = |id: &str, value: &str, quote: &str| json!({"obligation_id": id, "type": "end_date", "value": value, "quote": quote});
+    let phone = end("phone", "2027-05-01", "The phone ends on 1 May 2027");
+    let tablet = end("my-tablet", "2027-06-01", "The tablet ends on 1 June 2027");
+    let titles = |facts: Vec<Value>| -> Vec<String> {
+        check_docs(vec![doc("a.txt", facts)], &[("a.txt", text)], TODAY)
+            .iter()
+            .map(Outcome::full_title)
+            .collect()
+    };
+    assert_eq!(
+        titles(vec![phone.clone(), tablet]),
+        ["Gym contract (phone)", "Gym contract (my tablet)"]
+    );
+    assert_eq!(titles(vec![phone]), ["Gym contract"]);
+}

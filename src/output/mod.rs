@@ -109,7 +109,7 @@ pub fn plain(s: &str) -> String {
 pub fn summary(outcomes: &[Outcome], folder: &Path) -> String {
     let width = outcomes
         .iter()
-        .map(|o| o.title.chars().count())
+        .map(|o| o.full_title().chars().count())
         .max()
         .unwrap_or(0)
         .min(40);
@@ -118,7 +118,7 @@ pub fn summary(outcomes: &[Outcome], folder: &Path) -> String {
         s += &format!(
             "{:<7} {:<width$}  {}\n",
             status_word(o.status),
-            o.title,
+            o.full_title(),
             headline(o)
         );
         if let Some(e) = o

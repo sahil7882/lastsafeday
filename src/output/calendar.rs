@@ -58,15 +58,15 @@ pub fn ics(outcomes: &[Outcome], today: Date) -> String {
         }
         add(
             uid.clone(),
-            format!("{check}{}: {}", o.title, headline(o)),
+            format!("{check}{}: {}", o.full_title(), headline(o)),
             &text,
             date,
         );
         for (i, r) in o.reminders.iter().filter(|r| r.on != date).enumerate() {
             let title = if r.act_now {
-                format!("{check}Act now: {}, {}", o.title, headline(o))
+                format!("{check}Act now: {}, {}", o.full_title(), headline(o))
             } else {
-                format!("{check}Reminder: {}, {}", o.title, headline(o))
+                format!("{check}Reminder: {}, {}", o.full_title(), headline(o))
             };
             add(
                 format!("{uid}-reminder-{}", i + 1),
