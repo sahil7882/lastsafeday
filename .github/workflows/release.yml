@@ -1,0 +1,149 @@
+# Builds the downloads. A version tag also puts them in a draft release, which a person checks and publishes.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # Started by hand, it builds everything without a release. Do this after changing the packaging or dependencies.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The tag, Cargo.toml and CHANGELOG.md agree
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          awk -v v="## $version" 'index($0, "## ") == 1 { on = ($0 == v || index($0, v " ") == 1); next } on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no text for $version"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "The tag isn't v$version"; exit 1; }
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "The tag isn't on main"; exit 1; }
+          fi
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-about@0.9.3
+      # Fails if a dependency has a licence that isn't in about.toml.
+      - run: cargo about generate --locked --fail about.hbs -o THIRD-PARTY-LICENSES.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: texts
+          path: |
+            notes.md
+            THIRD-PARTY-LICENSES.txt
+          if-no-files-found: error
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+          # musl makes one file that runs on every Linux distribution.
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      TARGETS: ${{ matrix.target }}
+    steps: &steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: texts
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      # Pull requests are tested on Linux and Windows only.
+      - if: runner.os == 'macOS'
+        run: cargo test --locked --no-fail-fast
+      - name: Build, try and pack
+        shell: bash
+        run: |
+          mkdir dist
+          # Without this, Windows needs the Visual C++ runtime, which many computers don't have.
+          [ "$RUNNER_OS" != Windows ] || export RUSTFLAGS="-C target-feature=+crt-static"
+          for target in $TARGETS; do
+            rustup target add "$target"
+            cargo build --release --locked --target "$target"
+            exe=lastsafeday
+            [ "$RUNNER_OS" != Windows ] || exe=lastsafeday.exe
+            bin="$PWD/target/$target/release/$exe"
+            try=$(mktemp -d)
+            (cd "$try" && "$bin" demo) | tee demo.txt
+            grep -q 'READY   Gym contract .*cancel by 30 Dec 2026' demo.txt
+            if grep -qai 'vcruntime140' "$bin"; then echo "It needs the Visual C++ runtime"; exit 1; fi
+            name="lastsafeday-$target"
+            mkdir "$name"
+            cp "$bin" README.md LICENSE THIRD-PARTY-LICENSES.txt "$name"
+            if [ "$RUNNER_OS" = Windows ]; then
+              7z a "dist/$name.zip" "$name"
+            else
+              tar -czf "dist/$name.tar.gz" "$name"
+            fi
+          done
+          ls -l dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ runner.os }}
+          path: dist/*
+          if-no-files-found: error
+
+  # On its own, because GitHub often has no macOS machine free. The release then goes ahead without these files.
+  macos:
+    needs: prepare
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      TARGETS: aarch64-apple-darwin x86_64-apple-darwin
+    steps: *steps
+
+  draft:
+    needs: [prepare, build, macos]
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.prepare.result == 'success' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: texts
+      - run: cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      # Lets anyone check that a download was built here: gh attestation verify FILE --repo OWNER/REPO
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/lastsafeday-*
+      - name: Create or update the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MACOS: ${{ needs.macos.result }}
+        run: |
+          [ "$MACOS" = success ] || echo "::warning::No macOS files. Rerun the macOS job before you publish."
+          draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft || echo none)
+          case "$draft" in
+            none) gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md ;;
+            true) ;;
+            *) echo "$GITHUB_REF_NAME is already published"; exit 1 ;;
+          esac
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
