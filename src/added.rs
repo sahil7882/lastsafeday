@@ -44,6 +44,7 @@ pub fn outcome(a: &Added, today: Date) -> Outcome {
         id: a.title.clone(),
         file: "added by you".into(),
         title: a.title.clone(),
+        part: None,
         other_party: None,
         status: Status::Ready,
         action: Action::Due,

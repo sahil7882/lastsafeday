@@ -335,3 +335,27 @@ fn text_prints_what_the_checks_see() {
     assert!(!text.contains('\u{1b}'), "{text}");
     assert!(!f.run(&["text"]).0);
 }
+
+#[test]
+fn two_contracts_in_one_document_are_told_apart_everywhere() {
+    let f = Folder::new("parts");
+    let (ok, text) = f.run(&["demo"]);
+    assert!(ok, "{text}");
+    let read = |name: &str| {
+        let path = f.0.join("lastsafeday-demo/lastsafeday").join(name);
+        std::fs::read_to_string(path).unwrap()
+    };
+    // Long calendar lines are folded.
+    let calendar = read("deadlines.ics").replace("\r\n ", "");
+    let letter = read("letters/broadband-and-tv-tv-2027-01-17.txt");
+    for part in ["Broadband and TV (tv)", "Broadband and TV (broadband)"] {
+        assert!(text.contains(part), "{text}");
+        assert!(read("report.html").contains(part));
+        assert!(calendar.contains(part), "{calendar}");
+    }
+    assert!(
+        letter.contains("contract: Broadband and TV (tv), reference"),
+        "{letter}"
+    );
+    assert!(!text.contains("Gym contract ("), "{text}");
+}

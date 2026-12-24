@@ -50,7 +50,7 @@ pub fn html(outcomes: &[Outcome], today: Date) -> Result<String> {
         .iter()
         .map(|o| Card {
             status: status_word(o.status),
-            title: o.title.clone(),
+            title: o.full_title(),
             headline: headline(o),
             days: days_left(o, today),
             notes: o.notes.clone(),

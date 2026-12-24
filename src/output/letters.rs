@@ -30,12 +30,12 @@ pub fn letters(outcomes: &[Outcome], today: Date) -> Vec<(String, String)> {
                  [Your name]\n[Your address]\n\n\
                  {party}\n[Their address]\n\n\
                  [Date]\n\n\
-                 Subject: Notice to end my contract ({title}), reference [your customer or contract number]\n\n\
+                 Subject: Notice to end my contract: {title}, reference [your customer or contract number]\n\n\
                  Hello,\n\n\
                  I am giving notice to end this contract {end}. I don't want it to renew.\n\n\
                  Please confirm in writing that you have received this notice, and the date the contract ends.\n\n\
                  Kind regards,\n[Your name]\n",
-                title = o.title
+                title = o.full_title()
             );
             Some((format!("{}-{name}.txt", slug(&format!("{} {}", o.title, o.id))), text))
         })

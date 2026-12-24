@@ -423,6 +423,7 @@ impl Calculator<'_> {
             id: hide(&self.g.id),
             file: doc.file.clone(),
             title,
+            part: None,
             other_party: party
                 .filter(|p| !self.checked[self.g.root].text.find(p).is_empty())
                 .map(hide),
