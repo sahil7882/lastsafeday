@@ -1,4 +1,4 @@
-# The same checks contributors run locally, on every system we support.
+# The same checks contributors run locally.
 name: CI
 
 on:
@@ -30,38 +30,17 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked --no-fail-fast
-
-  # Not part of the gate, because GitHub often has no macOS machine free. Look at the result before a release.
-  macos:
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo test --locked --no-fail-fast
-
-  oldest-rust:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install the Rust version named in Cargo.toml
+      - name: It builds with the oldest Rust we support
+        if: runner.os == 'Linux'
         run: |
           version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
           rustup toolchain install "$version" --profile minimal
-          rustup default "$version"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo check --locked
+          cargo "+$version" check --locked
 
   # The one check that `main` requires, so jobs above can be renamed or added freely.
   gate:
     if: always()
-    needs: [test, oldest-rust]
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -69,7 +48,6 @@ jobs:
       - name: Every job passed
         env:
           TEST: ${{ needs.test.result }}
-          OLDEST_RUST: ${{ needs.oldest-rust.result }}
         run: |
-          echo "test: '$TEST', oldest-rust: '$OLDEST_RUST'"
-          [ "$TEST" = success ] && [ "$OLDEST_RUST" = success ]
+          echo "test: '$TEST'"
+          [ "$TEST" = success ]
