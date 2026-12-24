@@ -2,7 +2,7 @@
 //! more than one fact.
 
 use super::group::{Group, Used};
-use super::{Action, Evidence, Outcome, Question, Status, clean_title};
+use super::{About, Action, Evidence, Outcome, Question, Status, clean_title};
 use crate::dates::*;
 use crate::facts::{Document, FactType, Kind};
 use crate::redact;
@@ -41,12 +41,13 @@ impl Draft {
             used: vec![],
         }
     }
-    fn ask(mut self, text: impl Into<String>, options: &[&str]) -> Self {
+    fn ask(mut self, about: About, text: impl Into<String>, options: &[&str]) -> Self {
         self.status = Status::Answer;
         let options = options.iter().map(|o| o.to_string()).collect();
         self.question.get_or_insert(Question {
             text: text.into(),
             options,
+            about,
         });
         self
     }
@@ -104,6 +105,7 @@ impl Calculator<'_> {
         if !only_trial {
             drafts.push(self.main().unwrap_or_else(|e| {
                 Draft::new(Action::Unknown).ask(
+                    About::Nothing,
                     format!("The date couldn't be calculated ({e}). What is it?"),
                     &[],
                 )
@@ -210,6 +212,7 @@ impl Calculator<'_> {
             ));
             draft.used.push(FactType::AutoRenews);
             return Ok(draft.ask(
+                About::Fact(FactType::NoticePeriod),
                 "No notice period was found. How much notice do you have to give?",
                 &[],
             ));
@@ -217,6 +220,7 @@ impl Calculator<'_> {
         draft.used.insert(0, FactType::NoticePeriod);
         let Some(anchor) = anchor else {
             return Ok(draft.ask(
+                About::Fact(FactType::NoticeAnchor),
                 "What does the notice count back to?",
                 &[
                     "the end of the term",
@@ -262,8 +266,13 @@ impl Calculator<'_> {
                 ));
                 draft.date = Some(first_end);
                 Ok(match renews {
-                    Some(_) => draft.ask("It renews by itself. How long is each renewal?", &[]),
+                    Some(_) => draft.ask(
+                        About::Fact(FactType::RenewalLength),
+                        "It renews by itself. How long is each renewal?",
+                        &[],
+                    ),
                     None => draft.ask(
+                        About::Fact(FactType::AutoRenews),
                         "Does it renew by itself, and for how long?",
                         &["It doesn't renew"],
                     ),
@@ -290,9 +299,15 @@ impl Calculator<'_> {
                 .extend(start.into_iter().chain(length).map(|(_, f)| f.fact_type));
             draft.action = Action::Unknown;
             return Ok(match (start, length) {
-                (None, Some(_)) => draft.ask("When did it start?", &[]),
-                (Some(_), None) => draft.ask("How long does it last?", &[]),
-                _ => draft.ask("When does it end?", &[]),
+                (None, Some(_)) => {
+                    draft.ask(About::Fact(FactType::StartDate), "When did it start?", &[])
+                }
+                (Some(_), None) => draft.ask(
+                    About::Fact(FactType::Duration),
+                    "How long does it last?",
+                    &[],
+                ),
+                _ => draft.ask(About::Fact(FactType::EndDate), "When does it end?", &[]),
             });
         };
         if term.is_none() {
@@ -306,9 +321,13 @@ impl Calculator<'_> {
         match anchor {
             None => {
                 draft.used.retain(|t| *t != FactType::NoticeAnchor);
-                Ok(draft.ask("Can you leave at any time, or only at the end of a month, quarter, year or term?", &[]))
+                Ok(draft.ask(About::Fact(FactType::NoticeAnchor), "Can you leave at any time, or only at the end of a month, quarter, year or term?", &[]))
             }
-            Some(Anchor::EndOfTerm) => Ok(draft.ask("When does the current term end?", &[])),
+            Some(Anchor::EndOfTerm) => Ok(draft.ask(
+                About::Fact(FactType::EndDate),
+                "When does the current term end?",
+                &[],
+            )),
             Some(anchor) => {
                 let mut end = end_if_given(self.today, notice, anchor)?;
                 if let Some(t) = term {
@@ -348,6 +367,8 @@ impl Calculator<'_> {
                         d.check(why);
                     }
                 }
+                // Handled below, also for answers that aren't shown as the basis.
+                Verdict::Answered => {}
                 Verdict::Unconfirmed(why) => d.check(why.clone()),
                 Verdict::Ambiguous(options) => {
                     d.date = None;
@@ -355,10 +376,24 @@ impl Calculator<'_> {
                     d.question.get_or_insert(Question {
                         text: format!("Which date is the {}?", f.fact_type.label()),
                         options: options.iter().map(|o| show(*o)).collect(),
+                        about: About::Fact(f.fact_type),
                     });
                 }
             }
         }
+        // The document doesn't confirm an answer, so it can't lead to READY.
+        let mut answered = false;
+        for (_, f) in &self.g.facts {
+            let matters = d.action != Action::TrialEnds || d.used.contains(&f.fact_type);
+            if let (Verdict::Answered, Some(v), true) = (&f.verdict, f.value, matters) {
+                answered = true;
+                d.check(format!(
+                    "This uses your answer for the {}: {v}. Compare it with the original.",
+                    f.fact_type.label()
+                ));
+            }
+        }
+        d.notes.extend(self.g.notes.iter().cloned());
         if self.mixed {
             d.check("This document has more than one term, and their facts overlap. Check that they weren't mixed up.");
         }
@@ -373,10 +408,19 @@ impl Calculator<'_> {
             d.question = Some(q.clone());
         }
         for u in &self.g.unclear {
+            if answered {
+                // The question may be about something else, so it stays visible.
+                d.check(format!(
+                    "Check that your answer settles this: {}",
+                    u.question
+                ));
+                continue;
+            }
             d.status = Status::Answer;
             d.question = Some(Question {
                 text: u.question.clone(),
                 options: u.options.clone(),
+                about: About::AnyFact,
             });
         }
         if let Some((_, f)) = self.fact(FactType::ReceivedByRule)
@@ -407,7 +451,11 @@ impl Calculator<'_> {
             label: f.fact_type.label(),
             value: f.value.map_or(String::new(), |v| v.to_string()),
             quote: hide(&f.quote),
-            file: self.docs[*i].file.clone(),
+            file: if f.verdict == Verdict::Answered && f.span.is_none() {
+                "answered by you".into()
+            } else {
+                self.docs[*i].file.clone()
+            },
             page: f.page,
             confirmed: f.confirmed(),
         });
@@ -435,6 +483,7 @@ impl Calculator<'_> {
             question: d.question.map(|q| Question {
                 text: hide(&q.text),
                 options: q.options.iter().map(|o| hide(o)).collect(),
+                about: q.about,
             }),
             evidence,
             reminders,

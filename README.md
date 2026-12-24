@@ -77,6 +77,16 @@ lastsafeday demo
 It writes the samples and a report to `lastsafeday-demo/` in the current folder. [`examples/`](examples) has the
 same documents, and the answers they should give.
 
+When a result is ANSWER, the program prints the command to answer it. For example:
+
+```bash
+lastsafeday answer phone start_date 2026-04-03
+lastsafeday answer car notice_period 30 days
+```
+
+It keeps your answer in `lastsafeday/answers.json` and checks again. A result that uses your answer is never READY,
+because the document doesn't confirm it.
+
 Add a date by hand:
 
 ```bash

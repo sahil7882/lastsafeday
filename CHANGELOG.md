@@ -2,6 +2,12 @@
 
 What changes for people who use lastsafeday. Before 1.0, a new middle number can change the facts format.
 
+## Unreleased
+
+- **Answer a question** with `lastsafeday answer`, such as `lastsafeday answer car notice_period 30 days`. The program
+  prints the command to use. A result that uses your answer is never READY.
+- Two contracts in one document are told apart, such as "Broadband and TV (tv)" and "Broadband and TV (broadband)".
+
 ## 0.1.0
 
 First release. It is experimental and has been tested only on made-up English documents, so compare every date with

@@ -4,6 +4,7 @@
 //! against the documents and calculates the dates.
 
 pub mod added;
+pub mod answers;
 pub mod check;
 pub mod dates;
 pub mod demo;
@@ -13,5 +14,6 @@ pub mod lang;
 pub mod output;
 pub mod read;
 pub mod redact;
+pub mod store;
 pub mod text;
 pub mod verify;

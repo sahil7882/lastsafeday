@@ -4,8 +4,9 @@ pub mod calendar;
 pub mod letters;
 pub mod report;
 
-use crate::check::{Action, Outcome, Status};
+use crate::check::{About, Action, Outcome, Status};
 use crate::dates::show;
+use crate::facts::FactType;
 use anyhow::{Context, Result};
 use jiff::civil::Date;
 use std::path::{Path, PathBuf};
@@ -55,7 +56,57 @@ pub fn place(file: &str, page: Option<u32>) -> String {
     page.map_or_else(|| file.to_string(), |p| format!("{file}, page {p}"))
 }
 
-pub fn summary(outcomes: &[Outcome]) -> String {
+/// The command that answers a result's question. Ids and file names come from the
+/// AI's input, so there is none if they could mean something to a shell.
+fn answer_command(o: &Outcome, all: &[Outcome], folder: &Path) -> Option<String> {
+    let safe = |s: &str, extra: &str| {
+        s.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
+    };
+    let form = match o.question.as_ref()?.about {
+        About::Fact(t) => match t {
+            FactType::Duration => "duration NUMBER UNIT",
+            FactType::NoticePeriod => "notice_period NUMBER UNIT",
+            FactType::RenewalLength => "renewal_length NUMBER UNIT",
+            FactType::NoticeAnchor => "notice_anchor COUNTS_BACK_TO",
+            FactType::AutoRenews => "auto_renews YES_OR_NO",
+            FactType::StartDate => "start_date YYYY-MM-DD",
+            FactType::EndDate => "end_date YYYY-MM-DD",
+            FactType::ExpiryDate => "expiry_date YYYY-MM-DD",
+            FactType::PurchaseDate => "purchase_date YYYY-MM-DD",
+            FactType::TrialEnd => "trial_end YYYY-MM-DD",
+            FactType::NoticeMethod | FactType::ReceivedByRule => return None,
+        },
+        About::AnyFact => "FACT VALUE",
+        About::Nothing => return None,
+    };
+    if o.status != Status::Answer || !safe(&o.id, "-_") {
+        return None;
+    }
+    let mut command = format!("lastsafeday answer {} {form}", o.id);
+    if all.iter().any(|x| x.id == o.id && x.file != o.file) {
+        if !safe(&o.file, "-_./ ") {
+            return None;
+        }
+        command += &format!(" --file \"{}\"", o.file);
+    }
+    if folder != Path::new(".") {
+        let folder = folder.display().to_string();
+        let plain = !folder.contains(['"', '$', '`', '%', '!']);
+        command += &format!(" --folder \"{}\"", if plain { &folder } else { "FOLDER" });
+    }
+    Some(command)
+}
+
+/// Text from documents must not be able to control the terminal.
+pub fn plain(s: &str) -> String {
+    s.chars()
+        .filter(|c| *c == '\n' || !c.is_control())
+        .collect()
+}
+
+pub fn summary(outcomes: &[Outcome], folder: &Path) -> String {
     let width = outcomes
         .iter()
         .map(|o| o.full_title().chars().count())
@@ -80,11 +131,11 @@ pub fn summary(outcomes: &[Outcome]) -> String {
         for n in &o.notes {
             s += &format!("        {n}\n");
         }
+        if let Some(c) = answer_command(o, outcomes, folder) {
+            s += &format!("        Answer with: {c}\n");
+        }
     }
-    // Text from documents must not be able to control the terminal.
-    s.chars()
-        .filter(|c| *c == '\n' || !c.is_control())
-        .collect()
+    plain(&s)
 }
 
 /// A safe file name or calendar id.
