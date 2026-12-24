@@ -2,10 +2,13 @@
 
 use crate::check::{Action, Evidence, Outcome, Status};
 use crate::dates::{reminders, show};
-use anyhow::{Context, Result};
+use crate::store;
+use anyhow::Result;
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+const FILE: &str = "added.json";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Added {
@@ -13,30 +16,16 @@ pub struct Added {
     pub date: Date,
 }
 
-fn path(folder: &Path) -> PathBuf {
-    folder.join("lastsafeday").join("added.json")
-}
-
 pub fn load(folder: &Path) -> Result<Vec<Added>> {
-    let p = path(folder);
-    if !p.exists() {
-        return Ok(vec![]);
-    }
-    let text =
-        std::fs::read_to_string(&p).with_context(|| format!("can't read {}", p.display()))?;
-    serde_json::from_str(&text).with_context(|| format!("{} is damaged", p.display()))
+    store::load(folder, FILE)
 }
 
 /// Saves a date. The same title again replaces the old date.
-pub fn save(folder: &Path, new: Added) -> Result<Vec<Added>> {
+pub fn save(folder: &Path, new: Added) -> Result<()> {
     let mut all = load(folder)?;
     all.retain(|a| !a.title.eq_ignore_ascii_case(&new.title));
     all.push(new);
-    let p = path(folder);
-    std::fs::create_dir_all(p.parent().context("no parent folder")?)?;
-    std::fs::write(&p, serde_json::to_string_pretty(&all)?)
-        .with_context(|| format!("can't write {}", p.display()))?;
-    Ok(all)
+    store::save(folder, FILE, &all)
 }
 
 pub fn outcome(a: &Added, today: Date) -> Outcome {

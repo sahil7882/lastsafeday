@@ -335,3 +335,78 @@ fn text_prints_what_the_checks_see() {
     assert!(!text.contains('\u{1b}'), "{text}");
     assert!(!f.run(&["text"]).0);
 }
+
+const PHONE: &str = "Contract start date: 03/04/2026\nMinimum period: 24 months\n\
+You can cancel by giving 30 days' notice before the end of the minimum period.\n";
+
+fn phone(file: &str, id: &str) -> Value {
+    let f = |t: &str, v: &str, u: Option<&str>, q: &str| json!({"obligation_id": id, "type": t, "value": v, "unit": u, "quote": q});
+    json!({"file": file, "kind": "contract", "title": "Phone", "language": "en", "facts": [
+        f("start_date", "2026-04-03", None, "Contract start date: 03/04/2026"),
+        f("duration", "24", Some("months"), "Minimum period: 24 months"),
+        f("notice_period", "30", Some("days"), "30 days' notice before the end of the minimum period"),
+        f("notice_anchor", "end_of_term", None, "before the end of the minimum period")
+    ]})
+}
+
+#[test]
+fn a_question_can_be_answered() {
+    let f = Folder::new("answer");
+    f.file("phone.txt", PHONE)
+        .facts(json!([phone("phone.txt", "phone")]));
+    let text = f.check("2026-12-10");
+    assert!(
+        text.contains("Answer with: lastsafeday answer phone start_date YYYY-MM-DD\n"),
+        "{text}"
+    );
+    let today = ["--today", "2026-12-10"];
+    let answer = |args: &[&str]| f.run(&[&["answer"], args, &today].concat());
+    let (ok, text) = answer(&["phone", "start_date", "2026-04-03"]);
+    assert!(ok && text.contains("CHECK"), "{text}");
+    assert!(text.contains("cancel by 3 Mar 2028"), "{text}");
+    assert!(!text.contains("Answer with"), "{text}");
+    // Kept for the next check, and replaced by a new answer.
+    assert!(f.check("2026-12-10").contains("cancel by 3 Mar 2028"));
+    let (_, text) = answer(&["phone", "start-date", "2026-03-04"]);
+    assert!(text.contains("cancel by 2 Feb 2028"), "{text}");
+    assert!(!f.0.join("lastsafeday/letters").exists());
+
+    let (ok, text) = answer(&["tablet", "start_date", "2026-04-03"]);
+    assert!(!ok && text.contains("No result has this id"), "{text}");
+    f.facts(json!([phone("phone.txt", "mobile")]));
+    let text = f.check("2026-12-10");
+    assert!(
+        text.contains("Not used: your answer for the start date of phone in phone.txt."),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_same_id_in_two_documents_needs_the_file() {
+    let f = Folder::new("answer-file");
+    f.file("a.txt", PHONE)
+        .file("b.txt", PHONE)
+        .facts(json!([phone("a.txt", "phone"), phone("b.txt", "phone")]));
+    let text = f.check("2026-12-10");
+    assert!(text.contains("YYYY-MM-DD --file \"b.txt\""), "{text}");
+    let args = ["answer", "phone", "start_date", "2026-04-03"];
+    let (ok, text) = f.run(&args);
+    assert!(!ok && text.contains("a.txt, b.txt"), "{text}");
+    assert!(!f.0.join("lastsafeday/answers.json").exists());
+    let (ok, text) = f.run(&[&args[..], &["--file", "b.txt", "--today", "2026-12-10"]].concat());
+    assert!(ok, "{text}");
+    assert_eq!(text.matches("ANSWER").count(), 1, "{text}");
+    assert_eq!(text.matches("cancel by 3 Mar 2028").count(), 1, "{text}");
+}
+
+#[test]
+fn no_command_is_suggested_for_an_unsafe_id() {
+    let f = Folder::new("answer-unsafe");
+    for id in ["x; calc", "$(calc)", "--folder", "a\nb", "`calc`"] {
+        f.file("phone.txt", PHONE)
+            .facts(json!([phone("phone.txt", id)]));
+        let text = f.check("2026-12-10");
+        assert!(text.contains("ANSWER"), "{text}");
+        assert!(!text.contains("Answer with"), "{text}");
+    }
+}

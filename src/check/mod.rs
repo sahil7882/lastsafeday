@@ -3,8 +3,9 @@
 mod calculate;
 mod group;
 
+use crate::answers::Answer;
 use crate::dates::Reminder;
-use crate::facts::{Document, FactsFile, Kind};
+use crate::facts::{Document, FactType, FactsFile, Kind};
 use crate::read::Source;
 use crate::redact;
 use crate::verify::Checked;
@@ -48,6 +49,17 @@ impl Action {
 pub struct Question {
     pub text: String,
     pub options: Vec<String>,
+    pub about: About,
+}
+
+/// What the user can answer a question with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum About {
+    Fact(FactType),
+    /// The AI asked in its own words, so the fact isn't known.
+    AnyFact,
+    /// No single fact answers it, such as a missing document.
+    Nothing,
 }
 
 #[derive(Debug, Clone)]
@@ -79,13 +91,25 @@ pub struct Outcome {
     pub reminders: Vec<Reminder>,
 }
 
-pub fn run(input: &FactsFile, read: &dyn Fn(&str) -> Source, today: Date) -> Vec<Outcome> {
+/// The original document and id behind each result.
+pub fn obligations(input: &FactsFile) -> Vec<(&Document, String)> {
+    let docs = &input.documents;
+    let groups = group::outline(docs);
+    groups.into_iter().map(|g| (&docs[g.root], g.id)).collect()
+}
+
+pub fn run(
+    input: &FactsFile,
+    answers: &[Answer],
+    read: &dyn Fn(&str) -> Source,
+    today: Date,
+) -> Vec<Outcome> {
     let docs = &input.documents;
     let checked: Vec<Checked> = docs
         .iter()
         .map(|d| Checked::new(read(&d.file), &d.language))
         .collect();
-    let groups = group::build(docs, &checked);
+    let groups = group::build(docs, &checked, answers);
     let mixed: Vec<bool> = (0..groups.len())
         .map(|i| group::mixed_up(&groups, i))
         .collect();
@@ -126,6 +150,7 @@ fn empty(d: &Document, problem: Option<String>) -> Outcome {
         question: Some(Question {
             text,
             options: vec![],
+            about: About::Nothing,
         }),
         evidence: vec![],
         reminders: vec![],

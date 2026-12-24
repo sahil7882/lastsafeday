@@ -1,9 +1,10 @@
 //! Collects the facts behind each obligation, across a document and the later
 //! letters that change it.
 
-use super::Question;
+use super::{About, Question};
+use crate::answers::Answer;
 use crate::facts::{Document, FactType, Unclear};
-use crate::verify::{Checked, VerifiedFact, verify};
+use crate::verify::{Checked, Value, Verdict, VerifiedFact, verify};
 
 /// A fact and the index of the document it came from.
 pub(super) type Used = (usize, VerifiedFact);
@@ -15,10 +16,30 @@ pub(super) struct Group<'a> {
     pub(super) facts: Vec<Used>,
     pub(super) unclear: Vec<&'a Unclear>,
     pub(super) questions: Vec<Question>,
+    pub(super) notes: Vec<String>,
 }
 
 /// Groups facts by original document and obligation.
-pub(super) fn build<'a>(docs: &'a [Document], checked: &[Checked]) -> Vec<Group<'a>> {
+pub(super) fn build<'a>(
+    docs: &'a [Document],
+    checked: &[Checked],
+    answers: &[Answer],
+) -> Vec<Group<'a>> {
+    let mut groups = outline(docs);
+    for g in &mut groups {
+        collect(g, docs, checked);
+        let file = &docs[g.root].file;
+        for a in answers {
+            if a.file == *file && a.obligation_id == g.id {
+                apply(g, a);
+            }
+        }
+    }
+    groups
+}
+
+/// The groups, without their facts.
+pub(super) fn outline(docs: &[Document]) -> Vec<Group<'_>> {
     let mut groups: Vec<Group<'_>> = Vec::new();
     for (i, d) in docs.iter().enumerate() {
         let (root, problem) = root_of(docs, i);
@@ -36,6 +57,7 @@ pub(super) fn build<'a>(docs: &'a [Document], checked: &[Checked]) -> Vec<Group<
                     facts: vec![],
                     unclear: vec![],
                     questions: vec![],
+                    notes: vec![],
                 });
             }
             let g = groups
@@ -48,6 +70,7 @@ pub(super) fn build<'a>(docs: &'a [Document], checked: &[Checked]) -> Vec<Group<
                 g.questions.push(Question {
                     text: p.clone(),
                     options: vec![],
+                    about: About::Nothing,
                 });
             }
         }
@@ -56,7 +79,6 @@ pub(super) fn build<'a>(docs: &'a [Document], checked: &[Checked]) -> Vec<Group<
         g.docs = (0..docs.len())
             .filter(|i| root_of(docs, *i).0 == g.root)
             .collect();
-        collect(g, docs, checked);
     }
     groups
 }
@@ -115,6 +137,7 @@ fn collect<'a>(g: &mut Group<'a>, docs: &'a [Document], checked: &[Checked]) {
                     t.label()
                 ),
                 options: letters.iter().map(|i| docs[*i].file.clone()).collect(),
+                about: About::Fact(*t),
             });
         }
         let source = letters.first().copied().unwrap_or(g.root);
@@ -134,6 +157,7 @@ fn collect<'a>(g: &mut Group<'a>, docs: &'a [Document], checked: &[Checked]) {
                         t.label()
                     ),
                     options: options.collect(),
+                    about: About::Fact(*t),
                 });
             } else if !best.1.confirmed() {
                 best = other;
@@ -141,6 +165,61 @@ fn collect<'a>(g: &mut Group<'a>, docs: &'a [Document], checked: &[Checked]) {
         }
         g.facts.push(best.clone());
     }
+}
+
+/// Puts the user's answer in place of the fact it is about.
+fn apply(g: &mut Group<'_>, a: &Answer) {
+    let Some(value) = a.value() else {
+        return;
+    };
+    let t = a.fact_type;
+    let label = t.label();
+    let about = About::Fact(t);
+    let asked = g.questions.iter().any(|q| q.about == about);
+    let mut fact = VerifiedFact {
+        fact_type: t,
+        value: Some(value),
+        verdict: Verdict::Answered,
+        span: None,
+        quote: value.to_string(),
+        page: None,
+    };
+    let mut source = g.root;
+    let old = g.facts.iter().position(|(_, f)| f.fact_type == t);
+    if let Some((from, old)) = old.map(|i| &g.facts[i]) {
+        match &old.verdict {
+            Verdict::Ambiguous(options) if !asked => {
+                if !matches!(value, Value::Date(d) if options.contains(&d)) {
+                    g.notes.push(format!(
+                        "Your answer for the {label}, {value}, isn't one of the dates it can be."
+                    ));
+                    return;
+                }
+            }
+            // The document says the same and nothing was asked, so nothing depends on the answer.
+            Verdict::Confirmed if !asked && g.unclear.is_empty() && old.value == Some(value) => {
+                return;
+            }
+            _ => {
+                if let Some(v) = old.value.filter(|v| *v != value) {
+                    g.notes.push(format!(
+                        "Your answer for the {label} is used instead of \"{v}\", which was reported from the document."
+                    ));
+                }
+            }
+        }
+        // The document's own words still show where the value comes from.
+        let ambiguous = matches!(old.verdict, Verdict::Ambiguous(_)) && !asked;
+        if ambiguous || old.value == Some(value) {
+            source = *from;
+            fact.span.clone_from(&old.span);
+            fact.quote.clone_from(&old.quote);
+            fact.page = old.page;
+        }
+    }
+    g.questions.retain(|q| q.about != about);
+    g.facts.retain(|(_, f)| f.fact_type != t);
+    g.facts.push((source, fact));
 }
 
 /// True if this obligation's quotes overlap another's in the same document, so

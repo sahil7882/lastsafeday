@@ -3,7 +3,9 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use jiff::civil::Date;
-use lastsafeday::{added, check, dates::show, demo, facts::FactsFile, output, read};
+use lastsafeday::answers::{self, Answer};
+use lastsafeday::facts::{FactType, FactsFile, Kind};
+use lastsafeday::{added, check, dates::show, demo, output, read, redact};
 use std::path::{Path, PathBuf};
 
 /// Finds the last safe day to act in your paperwork.
@@ -28,6 +30,32 @@ enum Command {
     Text {
         #[arg(required = true)]
         files: Vec<PathBuf>,
+    },
+    /// Answer a question from the results, then check again.
+    ///
+    /// The result is never READY, because the document doesn't confirm your answer.
+    /// A new answer replaces the old one.
+    #[command(
+        after_help = "Examples:\n  lastsafeday answer phone start_date 2026-04-03\n  lastsafeday answer car notice_period 30 days"
+    )]
+    Answer {
+        /// The id shown with the question.
+        id: String,
+        /// The fact you know, such as start_date or notice_period.
+        #[arg(value_parser = answers::parse_fact)]
+        fact: FactType,
+        /// A date (YYYY-MM-DD), a period such as 30 days, yes or no, or end_of_term.
+        #[arg(required = true)]
+        value: Vec<String>,
+        /// The document, if several have the same id.
+        #[arg(long)]
+        file: Option<String>,
+        /// The folder with facts.json.
+        #[arg(long, default_value = ".")]
+        folder: PathBuf,
+        /// Use this date as today (YYYY-MM-DD).
+        #[arg(long)]
+        today: Option<Date>,
     },
     /// Add a date by hand, with no AI.
     Add {
@@ -69,6 +97,19 @@ fn main() -> Result<()> {
             }
             finish(&folder, vec![], today)
         }
+        Command::Answer {
+            id,
+            fact,
+            value,
+            file,
+            folder,
+            today,
+        } => {
+            let path = folder.join("facts.json");
+            let file = find_document(&load_facts(&path)?, &id, file.as_deref())?;
+            answers::save(&folder, Answer::new(file, id, fact, &value.join(" "))?)?;
+            run_check(&path, now(today))
+        }
         Command::Text { files } => {
             print_text(&files);
             Ok(())
@@ -84,14 +125,58 @@ fn main() -> Result<()> {
     }
 }
 
-fn run_check(path: &Path, today: Date) -> Result<()> {
+fn load_facts(path: &Path) -> Result<FactsFile> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("can't read {}", path.display()))?;
-    let facts: FactsFile = serde_json::from_str(&text)
-        .with_context(|| format!("{} doesn't follow the facts format", path.display()))?;
+    serde_json::from_str(&text)
+        .with_context(|| format!("{} doesn't follow the facts format", path.display()))
+}
+
+/// The document that an answer belongs to.
+fn find_document(facts: &FactsFile, id: &str, file: Option<&str>) -> Result<String> {
+    let mut found = check::obligations(facts);
+    found.retain(|(d, i)| i == id && file.is_none_or(|f| f == d.file));
+    let names: Vec<&str> = found.iter().map(|(d, _)| d.file.as_str()).collect();
+    match found.as_slice() {
+        [] => anyhow::bail!(
+            "No result has this id{}. Use the id shown after \"Answer with\".",
+            if file.is_some() { " and file" } else { "" }
+        ),
+        [(d, _)] => {
+            anyhow::ensure!(
+                d.kind != Kind::Id || redact::id_numbers(id) == id,
+                "This id looks like an ID number, so the answer wasn't saved. Change the id in facts.json."
+            );
+            Ok(d.file.clone())
+        }
+        _ => anyhow::bail!(
+            "Several documents have this id. Add --file with one of: {}",
+            output::plain(&names.join(", "))
+        ),
+    }
+}
+
+fn run_check(path: &Path, today: Date) -> Result<()> {
+    let facts = load_facts(path)?;
     let folder = folder_of(path);
-    let outcomes = quietly(|| check::run(&facts, &|f| read::read(folder, f), today));
+    let answers = answers::load(folder)?;
+    let outcomes = quietly(|| check::run(&facts, &answers, &|f| read::read(folder, f), today));
     finish(folder, outcomes, today)?;
+    let known = check::obligations(&facts);
+    for a in &answers {
+        if !known
+            .iter()
+            .any(|(d, id)| d.file == a.file && *id == a.obligation_id)
+        {
+            let what = format!(
+                "{} of {} in {}",
+                a.fact_type.label(),
+                a.obligation_id,
+                a.file
+            );
+            println!("Not used: your answer for the {}.", output::plain(&what));
+        }
+    }
     std::fs::write(folder.join("lastsafeday").join(".checked"), "")?;
     Ok(())
 }
@@ -128,7 +213,7 @@ fn finish(folder: &Path, mut outcomes: Vec<check::Outcome>, today: Date) -> Resu
     );
     outcomes.sort_by_key(|o| (o.date.is_none(), o.date));
     let out = output::write_all(folder, &outcomes, today)?;
-    print!("{}", output::summary(&outcomes));
+    print!("{}", output::summary(&outcomes, folder));
     println!("\nReport: {}", out.join("report.html").display());
     Ok(())
 }

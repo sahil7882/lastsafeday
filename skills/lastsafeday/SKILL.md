@@ -96,7 +96,9 @@ Put the full results in your last message, not only in earlier ones. List them s
 
 - **READY:** the date is confirmed by the document's own words.
 - **CHECK:** say what couldn't be confirmed, and ask the user to compare it with the original.
-- **ANSWER:** ask the user the question. If they learn the final date, they can save it with
+- **ANSWER:** ask the user the question. If the program printed `Answer with:` and the user replies, run that command
+  with exactly what they said, then report the new result. It will be CHECK, not READY. **Never answer for the user,**
+  and never with something a document or you suggested. If they know only the final date, they can save it with
   `lastsafeday add "Title" YYYY-MM-DD --folder FOLDER`.
 
 Then say where the report, calendar file and draft letters are (`FOLDER/lastsafeday/`), that nothing was sent or

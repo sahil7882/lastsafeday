@@ -11,7 +11,7 @@
 //! Rules 1 to 3 are here. Rule 4 needs the other facts, so it is in
 //! `check::calculate`.
 
-use crate::dates::{Anchor, Period, show};
+use crate::dates::{Anchor, Period, Unit, show};
 use crate::facts::{Fact, FactType};
 use crate::lang::{Analysis, DateClass, Language, PeriodClass, language};
 use crate::read::{Content, Source};
@@ -99,6 +99,8 @@ pub enum Verdict {
     Unconfirmed(String),
     /// The document allows more than one date.
     Ambiguous(Vec<Date>),
+    /// The user supplied the value, so the document doesn't confirm it.
+    Answered,
 }
 
 #[derive(Debug, Clone)]
@@ -119,16 +121,16 @@ impl VerifiedFact {
     }
 }
 
-fn parse_value(f: &Fact) -> Option<Value> {
-    let v = f.value.trim();
-    Some(match f.fact_type {
+pub fn parse_value(t: FactType, value: &str, unit: Option<Unit>) -> Option<Value> {
+    let v = value.trim();
+    Some(match t {
         FactType::StartDate
         | FactType::EndDate
         | FactType::ExpiryDate
         | FactType::PurchaseDate
         | FactType::TrialEnd => Value::Date(v.parse().ok()?),
         FactType::Duration | FactType::NoticePeriod | FactType::RenewalLength => {
-            Value::Period(Period::new(v.parse().ok().filter(|n| *n > 0)?, f.unit?))
+            Value::Period(Period::new(v.parse().ok().filter(|n| *n > 0)?, unit?))
         }
         FactType::AutoRenews => Value::Bool(v.to_ascii_lowercase().parse().ok()?),
         FactType::NoticeAnchor => Value::Anchor(Anchor::parse(v)?),
@@ -161,7 +163,7 @@ fn inside(outer: &Range<usize>, inner: &Range<usize>) -> bool {
 
 /// Applies rules 1 to 3.
 pub fn verify(fact: &Fact, doc: &Checked) -> VerifiedFact {
-    let value = parse_value(fact);
+    let value = parse_value(fact.fact_type, &fact.value, fact.unit);
     let mut out = VerifiedFact {
         fact_type: fact.fact_type,
         value,

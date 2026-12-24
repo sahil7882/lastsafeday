@@ -1,6 +1,7 @@
 //! Tests for the READY rules listed in `src/verify.rs`.
 
 use jiff::civil::{Date, date};
+use lastsafeday::answers::Answer;
 use lastsafeday::check::{Action, Outcome, Status, run};
 use lastsafeday::facts::{Document, FactsFile};
 use lastsafeday::read::{Content, Source};
@@ -55,6 +56,14 @@ fn gym_facts() -> Vec<Value> {
     ]
 }
 fn check_docs(docs: Vec<Value>, texts: &[(&str, &str)], today: Date) -> Vec<Outcome> {
+    check_answered(docs, texts, today, &[])
+}
+fn check_answered(
+    docs: Vec<Value>,
+    texts: &[(&str, &str)],
+    today: Date,
+    answers: &[Answer],
+) -> Vec<Outcome> {
     let documents: Vec<Document> = docs
         .into_iter()
         .map(|d| serde_json::from_value(d).unwrap())
@@ -73,7 +82,7 @@ fn check_docs(docs: Vec<Value>, texts: &[(&str, &str)], today: Date) -> Vec<Outc
             paged: false,
         },
     };
-    run(&FactsFile { documents }, &read, today)
+    run(&FactsFile { documents }, answers, &read, today)
 }
 fn one(docs: Vec<Value>, texts: &[(&str, &str)]) -> Outcome {
     let mut all = check_docs(docs, texts, TODAY);
@@ -677,4 +686,163 @@ fn a_trial_without_a_contract_term_asks_nothing_more() {
     ];
     let o = check_docs(vec![doc("a.txt", facts)], &[("a.txt", text)], TODAY);
     assert_eq!(o.len(), 2, "{o:#?}");
+}
+
+fn answer(t: &str, typed: &str) -> Answer {
+    let t = lastsafeday::answers::parse_fact(t).unwrap();
+    Answer::new("gym.txt".into(), "gym".into(), t, typed).unwrap()
+}
+fn answered(facts: Vec<Value>, text: &str, answers: &[Answer]) -> Outcome {
+    let docs = vec![doc("gym.txt", facts)];
+    let mut all = check_answered(docs, &[("gym.txt", text)], TODAY, answers);
+    assert_eq!(all.len(), 1, "{all:#?}");
+    all.remove(0)
+}
+fn without(t: &str) -> Vec<Value> {
+    let mut facts = gym_facts();
+    facts.retain(|f| f["type"] != t);
+    facts
+}
+
+#[test]
+fn an_answer_gives_a_date_but_never_ready() {
+    let text = GYM.replace("begins on 1 March 2026 and", "begins when you join and");
+    let facts = without("start_date");
+    assert_eq!(answered(facts.clone(), &text, &[]).status, Status::Answer);
+    let o = answered(facts, &text, &[answer("start_date", "2026-03-01")]);
+    assert_eq!(
+        (o.status, o.action, o.date),
+        (Status::Check, Action::CancelBy, Some(date(2026, 12, 30)))
+    );
+    assert!(o.notes.iter().any(|n| n.contains("your answer")), "{o:#?}");
+    let e = o.evidence.iter().find(|e| e.label == "start date").unwrap();
+    assert!(!e.confirmed && e.file == "answered by you", "{e:?}");
+}
+
+#[test]
+fn every_answered_fact_keeps_the_result_from_ready() {
+    // Also facts that don't show up as the basis of the date, such as the renewal.
+    for (t, typed) in [
+        ("start_date", "2026-03-01"),
+        ("duration", "12 months"),
+        ("notice_period", "60 days"),
+        ("notice_anchor", "the end of the term"),
+        ("auto_renews", "yes"),
+        ("renewal_length", "1 year"),
+    ] {
+        let o = answered(without(t), GYM, &[answer(t, typed)]);
+        assert_eq!(o.status, Status::Check, "{t}: {o:#?}");
+        assert_eq!(o.date, Some(date(2026, 12, 30)), "{t}");
+    }
+}
+
+#[test]
+fn an_answer_that_differs_from_the_document_is_pointed_out() {
+    let o = answered(gym_facts(), GYM, &[answer("notice_period", "30 days")]);
+    assert_eq!((o.status, o.date), (Status::Check, Some(date(2027, 1, 29))));
+    assert!(o.notes.iter().any(|n| n.contains("60 days")), "{o:#?}");
+    // The same value as the document changes nothing.
+    let o = answered(gym_facts(), GYM, &[answer("notice_period", "60 days")]);
+    assert_eq!(o.status, Status::Ready);
+}
+
+#[test]
+fn a_date_with_two_readings_only_takes_one_of_them() {
+    let text = GYM.replace("1 March 2026", "03/04/2026");
+    let mut facts = without("start_date");
+    facts.push(fact(
+        "start_date",
+        "2026-04-03",
+        None,
+        "begins on 03/04/2026",
+    ));
+    let ask = |typed: &str| answered(facts.clone(), &text, &[answer("start_date", typed)]);
+    let o = ask("2026-03-04");
+    assert_eq!((o.status, o.date), (Status::Check, Some(date(2027, 1, 2))));
+    assert!(o.evidence.iter().any(|e| e.quote.contains("03/04/2026")));
+    let o = ask("2026-05-03");
+    assert_eq!((o.status, o.date), (Status::Answer, None));
+    assert!(o.notes.iter().any(|n| n.contains("isn't one of")), "{o:#?}");
+}
+
+#[test]
+fn an_answer_settles_two_reported_values() {
+    let mut facts = gym_facts();
+    facts.push(fact("notice_period", "30", Some("days"), "30 days"));
+    assert_eq!(answered(facts.clone(), GYM, &[]).status, Status::Answer);
+    // Not READY, even though the document confirms this one.
+    let o = answered(facts, GYM, &[answer("notice_period", "60 days")]);
+    assert_eq!(
+        (o.status, o.date),
+        (Status::Check, Some(date(2026, 12, 30)))
+    );
+}
+
+#[test]
+fn an_answer_does_not_hide_the_ais_question() {
+    let mut d = doc("gym.txt", without("notice_period"));
+    d["unclear"] = json!([{"obligation_id": "gym", "question": "Is it 30 or 60 days?"}]);
+    let texts = [("gym.txt", GYM)];
+    let run = |a: &[Answer]| check_answered(vec![d.clone()], &texts, TODAY, a).remove(0);
+    assert_eq!(run(&[]).status, Status::Answer);
+    let o = run(&[answer("notice_period", "60 days")]);
+    assert_eq!(o.status, Status::Check);
+    assert!(o.notes.iter().any(|n| n.contains("30 or 60")), "{o:#?}");
+
+    // Also when the answer is what the document was reported to say.
+    d["facts"] = json!(gym_facts());
+    let o = check_answered(
+        vec![d],
+        &texts,
+        TODAY,
+        &[answer("notice_period", "60 days")],
+    )
+    .remove(0);
+    assert_eq!(o.status, Status::Check);
+    assert!(o.evidence[0].quote.contains("written notice"), "{o:#?}");
+}
+
+#[test]
+fn an_answer_cannot_replace_a_missing_document() {
+    let mut d = doc("letter.txt", gym_facts());
+    d["amends"] = json!("gym.txt");
+    let mut a = answer("notice_period", "30 days");
+    a.file = "letter.txt".into();
+    let all = check_answered(vec![d], &[("letter.txt", GYM)], TODAY, &[a]);
+    assert_eq!(all[0].status, Status::Answer, "{all:#?}");
+}
+
+#[test]
+fn answers_are_for_one_contract_only() {
+    let mut other = answer("notice_period", "30 days");
+    other.obligation_id = "pool".into();
+    let mut elsewhere = answer("notice_period", "30 days");
+    elsewhere.file = "pool.txt".into();
+    let o = answered(gym_facts(), GYM, &[other, elsewhere]);
+    assert_eq!(o.status, Status::Ready);
+}
+
+#[test]
+fn answers_that_make_no_sense_are_refused() {
+    use lastsafeday::answers::parse_fact;
+    for (t, typed) in [
+        ("start_date", "03/04/2026"),
+        ("start_date", "YYYY-MM-DD"),
+        ("notice_period", "30"),
+        ("notice_period", "0 days"),
+        ("notice_period", "-3 days"),
+        ("notice_period", "thirty days"),
+        ("notice_period", "NUMBER UNIT"),
+        ("notice_anchor", "COUNTS_BACK_TO"),
+        ("auto_renews", "maybe"),
+        ("received_by_rule", "true"),
+    ] {
+        let t = parse_fact(t).unwrap();
+        let a = Answer::new("a".into(), "a".into(), t, typed);
+        assert!(a.is_err(), "{typed}: {a:?}");
+    }
+    assert!(parse_fact("deadline").is_err());
+    for typed in ["10 business days", "10 business_days", "1 month"] {
+        answer("notice-period", typed);
+    }
 }
