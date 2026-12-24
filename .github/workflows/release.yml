@@ -4,16 +4,14 @@ name: Release
 on:
   push:
     tags: ["v*"]
-  # Changes to the packaging or dependencies are built too, but nothing is released.
-  pull_request:
-    paths: [.github/workflows/release.yml, about.toml, about.hbs, Cargo.toml, Cargo.lock]
+  # Started by hand, it builds everything without a release. Do this after changing the packaging or dependencies.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   prepare:
@@ -66,11 +64,13 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: texts
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      # Pull requests are tested on Linux and Windows only.
+      - if: runner.os == 'macOS'
+        run: cargo test --locked --no-fail-fast
       - name: Build, try and pack
         shell: bash
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
           mkdir dist
           # Without this, Windows needs the Visual C++ runtime, which many computers don't have.
           [ "$RUNNER_OS" != Windows ] || export RUSTFLAGS="-C target-feature=+crt-static"
