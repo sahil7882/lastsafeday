@@ -14,6 +14,8 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
 - **Fixed a misleading READY date:** if a contract renews by itself but the AI doesn't report it, "ends on" is now CHECK.
 - **Fixed `answer` in a folder with an ID.** ID numbers are now removed from `facts.json`, so the plugin no longer deletes
   the file.
+- **Shows the last day to give notice** when a contract can only end with a month, quarter or year, such as "To end on
+  31 Mar 2027, give notice by 31 Dec 2026". It is CHECK if notice given today may already be too late.
 - Two contracts in one document are told apart, such as "Broadband and TV (tv)" and "Broadband and TV (broadband)".
 
 ## 0.1.0

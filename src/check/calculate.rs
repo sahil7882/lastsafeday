@@ -23,6 +23,9 @@ struct Draft {
     action: Action,
     date: Option<Date>,
     term_end: Option<Date>,
+    /// The last day to give notice for `date`, if the contract ends with a
+    /// month, quarter or year.
+    notice_by: Option<Date>,
     status: Status,
     notes: Vec<String>,
     question: Option<Question>,
@@ -36,6 +39,7 @@ impl Draft {
             action,
             date: None,
             term_end: None,
+            notice_by: None,
             status: Status::Ready,
             notes: vec![],
             question: None,
@@ -382,6 +386,9 @@ impl Calculator<'_> {
                 }
                 draft.action = Action::EndsIfNoticeToday;
                 draft.date = Some(end);
+                if anchor != Anchor::AnyTime {
+                    draft.notice_by = Some(last_notice_for(end, notice, anchor)?);
+                }
                 Ok(draft)
             }
         }
@@ -466,6 +473,17 @@ impl Calculator<'_> {
                 options: u.options.clone(),
                 about: About::AnyFact,
             });
+        }
+        if let (Some(end), Some(by), true) = (d.date, d.notice_by, d.status != Status::Answer) {
+            let (end, day) = (show(end), show(by));
+            if by < self.today {
+                d.check(format!(
+                    "Counted back from {end}, the last day to give notice was {day}. Check that notice given today is still in time."
+                ));
+            } else {
+                d.notes
+                    .push(format!("To end on {end}, give notice by {day}."));
+            }
         }
         if let Some((_, f)) = self.fact(FactType::ReceivedByRule)
             && matches!(d.action, Action::CancelBy | Action::EndsIfNoticeToday)
