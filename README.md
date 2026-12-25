@@ -68,8 +68,7 @@ and no wrong date was READY. That is a small test on clean documents, not proof 
 
 ## Use it with a model on your computer
 
-`scan` reads the documents with [Ollama](https://ollama.com), so they never leave your computer. It isn't in a release
-yet: build it from source as shown under [Install](#install).
+`scan` reads the documents with [Ollama](https://ollama.com), so they never leave your computer.
 
 ```bash
 ollama pull qwen3.5:4b

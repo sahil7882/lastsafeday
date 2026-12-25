@@ -1,6 +1,6 @@
 {
   "name": "lastsafeday",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Finds the last safe day to act in your contracts, warranties and IDs. Every date is checked against the document.",
   "author": { "name": "Sahil", "url": "https://github.com/sahil7882" },
   "homepage": "https://github.com/sahil7882/lastsafeday",
