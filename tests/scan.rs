@@ -327,8 +327,12 @@ fn two_contracts_never_share_an_id() {
 
 /// Scans a guarantee for which the AI calculated the expiry date itself.
 fn guarantee(name: &str, gap: &str, sentence: &str, expiry: &str) -> String {
+    guarantee_and(name, gap, sentence, "", expiry)
+}
+
+fn guarantee_and(name: &str, gap: &str, sentence: &str, more: &str, expiry: &str) -> String {
     let f = Folder::new(name);
-    let text = format!("WASHER. Date of purchase: 3 August 2024{gap}{sentence}");
+    let text = format!("WASHER. Date of purchase: 3 August 2024{gap}{sentence}{more}");
     f.file("washer.txt", &text);
     let facts = json!([
         {"fact": "purchase_date", "quote": "Date of purchase: 3 August 2024", "value": "2024-08-03"},
@@ -349,8 +353,15 @@ fn a_date_the_ai_calculated_is_calculated_again() {
         ("day-off", "\n", "2027-08-03"),
         ("same", "\n", "2027-08-02"),
         ("paragraph", "\n\n", "2027-08-03"),
+        // The quote includes the full stop, and the next sentence has another length.
+        ("next", "\n", "2027-08-03"),
     ] {
-        let text = guarantee(name, gap, sentence, expiry);
+        let more = if name == "next" {
+            "\nRepairs are normally finished within 10 days."
+        } else {
+            ""
+        };
+        let text = guarantee_and(name, gap, sentence, more, expiry);
         assert!(text.contains("READY   My warranty"), "{name}: {text}");
         assert!(text.contains("ends 2 Aug 2027"), "{name}: {text}");
         assert!(!text.contains("3 Aug 2027"), "{name}: {text}");
@@ -417,4 +428,30 @@ fn a_calculated_date_is_not_ready_when_the_length_is_unclear() {
         let text = guarantee(name, "\n", sentence, expiry);
         assert!(!text.contains("READY"), "{name}: {text}");
     }
+}
+
+#[test]
+fn a_quote_with_its_full_stop_stays_in_its_sentence() {
+    let f = Folder::new("full-stop");
+    let text = "FLAT. The term ends on 31 May 2027. You must give 30 days' notice. Rent is due at the end of the month.";
+    f.file("flat.txt", text);
+    let facts = json!([
+        {"fact": "end_date", "quote": "The term ends on 31 May 2027.", "value": "2027-05-31"},
+        {"fact": "notice_period", "quote": "You must give 30 days' notice.", "value": 30, "unit": "days"}
+    ]);
+    let flat = form("contract", json!(""), &[("flat", facts)]);
+    let (port, _) = ollama(vec![("FLAT", says("stop", &flat.to_string()))]);
+    let (ok, text) = f.scan(port, &[]);
+    assert!(
+        ok && text.contains("What does the notice count back to?"),
+        "{text}"
+    );
+    // The same without a fixed term.
+    let rolling = "FLAT. You must give 30 days' notice. Rent is due at the end of the month.";
+    f.file("flat.txt", rolling);
+    let facts = json!([{"fact": "notice_period", "quote": "You must give 30 days' notice.", "value": 30, "unit": "days"}]);
+    let flat = form("contract", json!(""), &[("flat", facts)]);
+    let (port, _) = ollama(vec![("FLAT", says("stop", &flat.to_string()))]);
+    let (ok, text) = f.scan(port, &["--replace"]);
+    assert!(ok && !text.contains("READY"), "{text}");
 }

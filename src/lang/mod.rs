@@ -71,6 +71,9 @@ pub struct Language {
     /// Whether the words say it renews by itself, or None if they don't settle it.
     pub auto_renews: fn(&str) -> Option<bool>,
     pub anchor: fn(&str) -> Option<Anchor>,
+    /// Whether the anchor in this part of a text is about giving notice, and not
+    /// about something else such as when the rent is due.
+    pub anchor_is_for_notice: fn(&str, &Range<usize>) -> bool,
     /// The length that a sentence states and what it is counted from, only if
     /// the sentence leaves no doubt.
     pub length_from: fn(&str) -> Option<(Period, DateClass)>,

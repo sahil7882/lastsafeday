@@ -10,6 +10,7 @@ pub static ENGLISH: Language = Language {
     analyze,
     auto_renews,
     anchor,
+    anchor_is_for_notice,
     length_from,
     mentions_receipt,
     mentions_method,
@@ -174,6 +175,10 @@ re!(
 re!(
     ANCHOR_TERM,
     r"\b(?:end|expir\w*|conclusion)(?: date)? of (?:\w+ ){0,4}(?:term|period|contract|agreement|membership|subscription|policy|tenancy|lease|(?:insurance|contract|policy|membership) year)\b|\bbefore (?:the |its |your |any |each )?(?:renewal|expiry|end date)\b|\bbefore (?:it|the \w+|your \w+) (?:renews|ends|expires)\b"
+);
+re!(
+    ENDING_IT,
+    r"\b(?:notice|notify|cancel\w*|terminat\w*|(?:end|leave|stop) (?:it|(?:the|this|your) (?:rental|contract|agreement|membership|subscription|policy|tenancy|lease|service)))\b"
 );
 re!(
     COUNTED_FROM,
@@ -618,6 +623,22 @@ fn anchor(text: &str) -> Option<Anchor> {
     } else {
         None
     }
+}
+
+fn anchor_is_for_notice(text: &str, part: &Range<usize>) -> bool {
+    let anchors = [
+        &*ANCHOR_ANY,
+        &*ANCHOR_QUARTER,
+        &*ANCHOR_MONTH,
+        &*ANCHOR_YEAR,
+        &*ANCHOR_TERM,
+    ];
+    let mut found = anchors
+        .iter()
+        .flat_map(|re| re.find_iter(&text[part.clone()]))
+        .map(|m| part.start + m.start()..part.start + m.end())
+        .peekable();
+    found.peek().is_some() && found.all(|m| ENDING_IT.is_match(&text[sentence(text, &m)]))
 }
 
 fn length_from(text: &str) -> Option<(Period, DateClass)> {
