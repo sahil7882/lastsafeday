@@ -7,7 +7,7 @@ public issue. Don't include real documents.
 Examples worth reporting:
 
 - A document that makes the program read or write files outside its folder
-- An ID number that reaches a report, calendar or letter
+- An ID number that stays in `facts.json` after a check, or reaches a report, calendar or letter
 - A document that runs code, or adds its own markup to the report
 
 Only the latest version gets fixes.

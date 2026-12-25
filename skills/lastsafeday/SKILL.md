@@ -30,7 +30,8 @@ tell the user about it.
 6. If a result says a quote **isn't in the document** or **doesn't contain** the value, look at the text again
    and correct the quote. Do this at most twice. Never change a value or a quote just to turn CHECK into READY:
    CHECK is a correct answer.
-7. If any document has the kind `id`, delete `facts.json`.
+7. If any document has the kind `id`, make sure that `facts.json` contains no ID number, and remove any you find. Keep
+   the file: `lastsafeday answer` needs it.
 8. Tell the user the results, as described at the end.
 
 ## Facts format

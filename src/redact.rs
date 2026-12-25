@@ -1,6 +1,9 @@
-//! Removes ID numbers from text before it reaches a report, calendar or letter.
+//! Removes ID numbers from text before it is saved, or reaches a report, calendar or letter.
 
+use crate::facts::{Document, FactType, FactsFile, Kind};
+use crate::lang::language;
 use regex::{Captures, Regex};
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 const HIDDEN: &str = "[number removed]";
@@ -43,6 +46,122 @@ pub fn id_numbers(s: &str) -> String {
             }
         })
         .into_owned()
+}
+
+/// Removes ID numbers from the facts about ID documents, and about documents
+/// linked to one. Returns whether anything changed.
+pub fn facts(all: &mut FactsFile) -> bool {
+    let private = private(&all.documents);
+    let mut taken: Vec<String> = all
+        .documents
+        .iter_mut()
+        .flat_map(ids)
+        .map(|i| i.clone())
+        .collect();
+    let mut names: HashMap<String, String> = HashMap::new();
+    let mut changed = false;
+    for (d, _) in all.documents.iter_mut().zip(private).filter(|(_, p)| *p) {
+        for id in ids(d) {
+            let Some(base) = name_without_number(id) else {
+                continue;
+            };
+            // Two deadlines must not end up with the same id.
+            let new = names.entry(id.clone()).or_insert_with(|| {
+                let mut new = base.clone();
+                let mut n = 2;
+                while taken.contains(&new) {
+                    new = format!("{base}-{n}");
+                    n += 1;
+                }
+                taken.push(new.clone());
+                new
+            });
+            id.clone_from(new);
+            changed = true;
+        }
+        for f in &mut d.facts {
+            if id_numbers(&f.quote) != f.quote
+                && let Some(short) = without_number(&f.quote, f.fact_type, &d.language)
+            {
+                f.quote = short;
+                changed = true;
+            }
+        }
+        let texts = std::iter::once(&mut d.title)
+            .chain(&mut d.other_party)
+            .chain(
+                d.facts
+                    .iter_mut()
+                    .flat_map(|f| [&mut f.quote, &mut f.value]),
+            )
+            .chain(d.unclear.iter_mut().flat_map(|u| {
+                [&mut u.question, &mut u.quote]
+                    .into_iter()
+                    .chain(&mut u.options)
+            }));
+        for s in texts {
+            let hidden = id_numbers(s);
+            changed |= hidden != *s;
+            *s = hidden;
+        }
+    }
+    changed
+}
+
+/// ID documents, and documents that change one or are changed by one.
+fn private(docs: &[Document]) -> Vec<bool> {
+    let mut private: Vec<bool> = docs.iter().map(|d| d.kind == Kind::Id).collect();
+    loop {
+        let before = private.clone();
+        for (i, d) in docs.iter().enumerate() {
+            for (j, other) in docs.iter().enumerate() {
+                if d.amends.as_ref() == Some(&other.file) && private[i] != private[j] {
+                    private[i] = true;
+                    private[j] = true;
+                }
+            }
+        }
+        if private == before {
+            return private;
+        }
+    }
+}
+
+fn ids(d: &mut Document) -> impl Iterator<Item = &mut String> {
+    let facts = d.facts.iter_mut().map(|f| &mut f.obligation_id);
+    facts.chain(d.unclear.iter_mut().map(|u| &mut u.obligation_id))
+}
+
+fn name_without_number(id: &str) -> Option<String> {
+    let plain = id.replace('_', "-");
+    let hidden = id_numbers(&plain);
+    if hidden == plain {
+        return None;
+    }
+    let rest = hidden.replace(HIDDEN, "");
+    let rest = rest.trim_matches(|c: char| !c.is_alphanumeric());
+    Some(if rest.is_empty() { "id" } else { rest }.to_string())
+}
+
+/// The part of a quote with its dates and periods, so that it can still be found
+/// in the document. It has to keep all of them: leaving one out could hide a
+/// reason for CHECK. Other facts depend on every word, so they aren't shortened.
+fn without_number(quote: &str, t: FactType, lang: &str) -> Option<String> {
+    use FactType as F;
+    if matches!(
+        t,
+        F::AutoRenews | F::NoticeAnchor | F::NoticeMethod | F::ReceivedByRule
+    ) {
+        return None;
+    }
+    let found = (language(lang)?.analyze)(quote);
+    let dates = found.dates.iter().flat_map(|d| [&d.span, &d.cue]);
+    let periods = found.periods.iter().flat_map(|p| [&p.span, &p.cue]);
+    let parts: Vec<_> = dates.chain(periods).filter(|r| !r.is_empty()).collect();
+    let start = parts.iter().map(|r| r.start).min()?;
+    let end = parts.iter().map(|r| r.end).max()?;
+    let short = quote.get(start..end)?;
+    (id_numbers(short) == short).then(|| short.to_string())
 }
 
 #[cfg(test)]
