@@ -2,21 +2,29 @@
 
 What changes for people who use lastsafeday. Before 1.0, a new middle number can change the facts format.
 
-## Unreleased
+## 0.1.1
+
+**Please update from 0.1.0, which can mark a wrong date READY.** Then check your documents again. Still experimental and
+tested only on made-up English documents, so compare every date with the original.
+
+Fixed:
+
+- **A wrong READY date:** a length counted from something else, such as "three years from the date of delivery", was
+  counted from the purchase or start date. It is now CHECK.
+- **A misleading READY date:** if a contract renews by itself but the AI doesn't report it, "ends on" is now CHECK.
+- ID numbers are now removed from `facts.json` too. The plugin used to delete the whole file.
+- Two contracts in one document are told apart, such as "Broadband and TV (tv)" and "Broadband and TV (broadband)".
+
+New:
 
 - **Read documents with a model on your computer:** `lastsafeday scan FOLDER` uses Ollama, and documents never leave your
-  computer. Small models make mistakes, so expect more CHECK and ANSWER than with Claude. It can't read photos and scans yet.
-- Building from source needs Rust 1.97.1 or later.
+  computer. Small models make mistakes, so expect more CHECK and ANSWER than with Claude. It can't read photos and scans
+  yet.
 - **Answer a question** with `lastsafeday answer`, such as `lastsafeday answer car notice_period 30 days`. The program
   prints the command to use. A result that uses your answer is never READY.
-- **Fixed a wrong READY date:** a length counted from something else, such as "three years from the date of delivery",
-  was counted from the purchase or start date. It is now CHECK.
-- **Fixed a misleading READY date:** if a contract renews by itself but the AI doesn't report it, "ends on" is now CHECK.
-- **Fixed `answer` in a folder with an ID.** ID numbers are now removed from `facts.json`, so the plugin no longer deletes
-  the file.
-- **Shows the last day to give notice** when a contract can only end with a month, quarter or year, such as "To end on
+- **The last day to give notice** when a contract can only end with a month, quarter or year, such as "To end on
   31 Mar 2027, give notice by 31 Dec 2026". It is CHECK if notice given today may already be too late.
-- Two contracts in one document are told apart, such as "Broadband and TV (tv)" and "Broadband and TV (broadband)".
+- Building from source needs Rust 1.97.1 or later.
 
 ## 0.1.0
 

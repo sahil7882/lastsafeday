@@ -21,6 +21,7 @@ tell the user about it.
 1. Run `lastsafeday --version`. If the program is missing, stop and tell the user to download it from
    https://github.com/sahil7882/lastsafeday/releases and put it on their `PATH`. With [Rust](https://rustup.rs) they can
    run `cargo install --locked --git https://github.com/sahil7882/lastsafeday` instead. Don't install it without asking.
+   If it prints 0.1.0, tell the user to update first: that version can mark a wrong date READY.
 2. Find the documents in the file or folder the user named: $ARGUMENTS. If they named none, ask. Supported:
    `.pdf`, `.docx`, `.txt`, `.md` and photos. Skip the `lastsafeday/` folder, which holds results. Tell the user
    about files you skip.
