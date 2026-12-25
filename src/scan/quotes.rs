@@ -2,10 +2,12 @@
 //! own words. The usual checks still decide whether a quote is good enough.
 
 use crate::ai::Reading;
+use crate::dates::term_end;
 use crate::facts::{Fact, FactType};
-use crate::lang::language;
+use crate::lang::{Language, PeriodClass, language};
 use crate::read::Source;
-use crate::verify::{Checked, Verdict, verify};
+use crate::verify::{Checked, Verdict, date_class, verify};
+use jiff::civil::Date;
 use std::ops::Range;
 
 /// How far a quote may grow on each side.
@@ -18,6 +20,11 @@ pub(super) fn repair(source: Source, r: &mut Reading) {
     };
     for f in &mut r.facts {
         grow(f, &doc);
+    }
+    for i in 0..r.facts.len() {
+        if let Some(length) = length_behind(&r.facts[i], &r.facts, &doc, lang) {
+            r.facts[i] = length;
+        }
     }
     // The sentence with the notice period often says what it counts back to.
     let mut anchors = Vec::new();
@@ -81,6 +88,55 @@ fn grow(f: &mut Fact, doc: &Checked) {
             return;
         }
     }
+}
+
+/// Small models sometimes calculate an end date from "three years from the date
+/// of purchase" and get it wrong by a day. Gives the length that the sentence
+/// states instead, so that code calculates the date.
+fn length_behind(f: &Fact, all: &[Fact], doc: &Checked, lang: &Language) -> Option<Fact> {
+    if !matches!(f.fact_type, FactType::EndDate | FactType::ExpiryDate) || confirmed(f, doc) {
+        return None;
+    }
+    let at = once(doc, &f.quote)?;
+    let within = sentence(&doc.text.clean, &at);
+    let (period, from) = (lang.length_from)(&doc.text.clean[within.clone()])?;
+    // Another length in the document could be the one that applies.
+    let mut lengths = doc.analysis.periods.iter();
+    if lengths.any(|p| p.class == Some(PeriodClass::Duration) && p.period != period) {
+        return None;
+    }
+    let same = || all.iter().filter(|x| x.obligation_id == f.obligation_id);
+    if same().any(|x| x.fact_type == FactType::Duration) {
+        return None;
+    }
+    let mut starts = same().filter(|x| date_class(x.fact_type) == Some(from));
+    let (Some(start), None) = (starts.next(), starts.next()) else {
+        return None;
+    };
+    // A date that is further off wasn't calculated from this length.
+    let start_day = confirmed(start, doc).then(|| start.value.trim().parse().ok())??;
+    // Lines are joined, so the start date can be in front of the sentence.
+    let mut dates = doc.analysis.dates.iter();
+    if dates.any(|d| within.contains(&d.span.start) && d.options != [start_day]) {
+        return None;
+    }
+    let end = term_end(start_day, period, None, 0).ok()?;
+    let reported: Date = f.value.trim().parse().ok()?;
+    if reported != end && Some(reported) != end.tomorrow().ok() {
+        return None;
+    }
+    let mut length = Fact {
+        fact_type: FactType::Duration,
+        value: period.n.to_string(),
+        unit: Some(period.unit),
+        ..f.clone()
+    };
+    grow(&mut length, doc);
+    confirmed(&length, doc).then_some(length)
+}
+
+fn confirmed(f: &Fact, doc: &Checked) -> bool {
+    verify(f, doc).confirmed()
 }
 
 /// Where the quote is, if it is there exactly once. Otherwise it isn't clear
