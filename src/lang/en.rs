@@ -68,6 +68,33 @@ re!(
 );
 re!(WEAK_TO, r"^\W*(?:up )?(?:to|-)(?: and including)?\s*$");
 
+const EVENT: &str = r"(?:(?:the |your |its |our |first |actual )*(?:date|day|time|moment) (?:of|on which|when|that|it|you|we)\s+)?(?:the |your |its |you |we |it |is |was |are |have |has |first )*(?:deliver\w*|install\w*|activat\w*|hand-?over|receipt|receiv\w*|sign(?:ing|ature|ed)?|issued?|registration|registered|dispatch\w*|shipp\w*|shipment|collect\w*|use|completion|acceptance|invoiced?|arriv\w*|connect\w*)\b";
+re!(
+    SINCE,
+    r"^\W*(?:\w+\W+){0,8}?(?:from|after|since|following|starting|beginning|commencing|counted)\b(?: and including| on| from| with)?\s*(?:(?:the|your)\s+)?"
+);
+// "12 months after which it renews" and "from that date" name nothing new.
+re!(SINCE_EARLIER, r"^(?:which|that|then|it)\b");
+re!(
+    SINCE_PURCHASE,
+    r"^(?:(?:original )?(?:(?:date|day|time) )?(?:of )?(?:the |your )?(?:original )?(?:purchase|sale)(?: date)?|(?:date |day )?(?:on which |when |that )?you (?:bought|purchased)(?: it)?)\b"
+);
+re!(
+    SINCE_START,
+    r"^(?:(?:date|day|time) of )?(?:the )?(?:start|beginning|commencement|inception|effective)\b(?: date| day)?(?: of (?:the |your |this )?(?:contract|agreement|term|policy|membership|cover|tenancy|lease|subscription|insurance|service|minimum term|initial term|guarantee|warranty)\b)?"
+);
+re!(SINCE_MORE, r"^\W*(?:or|of|whichever)\b");
+re!(
+    EVENT_BEFORE,
+    r"\b(?:from|after|on|upon|since|following|with|once|when)\s+",
+    EVENT
+);
+re!(
+    STARTS_WITH_EVENT,
+    r"\b(?:warranty|guarantee|cover|coverage|insurance|contract|agreement|term|period|it|membership|policy|subscription)\s+(?:only |will |shall )*(?:starts?|begins?|commences?|runs?|counts?|is counted|applies)\s+(?:only )?(?:from|after|on|upon|with|once|when)\s+",
+    EVENT
+);
+
 re!(
     BAD_BEFORE,
     r"(?:",
@@ -462,6 +489,35 @@ fn find_periods(text: &str) -> Vec<(Range<usize>, Period)> {
         .collect()
 }
 
+fn since(text: &str, span: &Range<usize>, dates: &[(Range<usize>, Vec<Date>)]) -> Since {
+    let s = sentence(text, span);
+    if EVENT_BEFORE.is_match(&text[s.start..span.start]) {
+        return Since::SomethingElse;
+    }
+    let Some(m) = SINCE.find(&text[span.end..s.end]) else {
+        return Since::NotSaid;
+    };
+    let at = span.end + m.end();
+    let what = &text[at..s.end];
+    if SINCE_EARLIER.is_match(what) {
+        return Since::NotSaid;
+    }
+    if let Some((_, options)) = dates.iter().find(|(d, _)| d.start == at) {
+        return Since::Date(options.clone());
+    }
+    for (pattern, since) in [
+        (&*SINCE_PURCHASE, Since::Purchase),
+        (&*SINCE_START, Since::Start),
+    ] {
+        if let Some(m) = pattern.find(what)
+            && !SINCE_MORE.is_match(&what[m.end()..])
+        {
+            return since;
+        }
+    }
+    Since::SomethingElse
+}
+
 pub fn analyze(text: &str) -> Analysis {
     let found = find_dates(text);
     let dates = found
@@ -479,12 +535,18 @@ pub fn analyze(text: &str) -> Analysis {
             }
         })
         .collect();
+    let starts_with_event = STARTS_WITH_EVENT.is_match(text);
     let periods = find_periods(text)
         .into_iter()
         .map(|(span, period)| {
             let got = classify_period(text, &span);
             let (class, cue) = got.map_or((None, span.clone()), |(c, r)| (Some(c), r));
             FoundPeriod {
+                since: if starts_with_event {
+                    Since::SomethingElse
+                } else {
+                    since(text, &span, &found)
+                },
                 span,
                 period,
                 class,

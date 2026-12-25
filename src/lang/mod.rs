@@ -35,12 +35,25 @@ pub struct FoundDate {
     pub cue: Range<usize>,
 }
 
+/// What the document says a period is counted from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Since {
+    NotSaid,
+    Start,
+    Purchase,
+    /// One of these dates.
+    Date(Vec<Date>),
+    /// Delivery, signing or anything else that isn't recognized.
+    SomethingElse,
+}
+
 #[derive(Debug, Clone)]
 pub struct FoundPeriod {
     pub span: Range<usize>,
     pub period: Period,
     pub class: Option<PeriodClass>,
     pub cue: Range<usize>,
+    pub since: Since,
 }
 
 #[derive(Debug, Clone, Default)]

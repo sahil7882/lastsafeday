@@ -865,3 +865,127 @@ fn results_with_the_same_title_are_told_apart() {
     );
     assert_eq!(titles(vec![phone]), ["Gym contract"]);
 }
+
+/// A guarantee with a known purchase or start date, given as (type, value, quote).
+fn guarantee(known: (&str, &str, &str), sentence: &str, quote: &str) -> Outcome {
+    let text = format!("{}.\n{sentence}", known.2);
+    let facts = vec![
+        fact(known.0, known.1, None, known.2),
+        fact("duration", "3", Some("years"), quote),
+    ];
+    one(vec![doc("a.txt", facts)], &[("a.txt", &text)])
+}
+
+const BOUGHT: (&str, &str, &str) = (
+    "purchase_date",
+    "2024-08-03",
+    "Date of purchase: 3 August 2024",
+);
+const STARTED: (&str, &str, &str) = (
+    "start_date",
+    "2024-08-03",
+    "The cover starts on 3 August 2024",
+);
+
+#[test]
+fn a_length_counted_from_something_else_is_check() {
+    for (known, sentence) in [
+        (
+            BOUGHT,
+            "The guarantee is valid for three years from the date of delivery.",
+        ),
+        (
+            BOUGHT,
+            "The guarantee is valid for three years after installation.",
+        ),
+        (
+            BOUGHT,
+            "The guarantee is valid for three years for parts and labour from delivery.",
+        ),
+        (
+            BOUGHT,
+            "The guarantee is valid for three years from purchase or delivery, whichever is later.",
+        ),
+        (
+            BOUGHT,
+            "The guarantee is valid for three years from the start date.",
+        ),
+        (
+            BOUGHT,
+            "The guarantee is valid for three years from 1 May 2025.",
+        ),
+        (
+            BOUGHT,
+            "From the date of delivery, the guarantee is valid for three years.",
+        ),
+        (
+            BOUGHT,
+            "The guarantee starts on delivery and is valid for three years.",
+        ),
+        (
+            BOUGHT,
+            "The guarantee is valid for three years. The guarantee begins on the day of delivery.",
+        ),
+        (
+            STARTED,
+            "The guarantee is valid for three years from the date of purchase.",
+        ),
+        (
+            STARTED,
+            "The guarantee is valid for three years from the signing of this contract.",
+        ),
+    ] {
+        // A shorter quote mustn't hide it.
+        let o = guarantee(known, sentence, "valid for three years");
+        assert_eq!(o.status, Status::Check, "{sentence}: {o:?}");
+        assert!(
+            o.notes.iter().any(|n| n.contains("something other than")),
+            "{sentence}: {:?}",
+            o.notes
+        );
+    }
+}
+
+#[test]
+fn a_length_counted_from_the_known_date_is_ready() {
+    for (known, sentence) in [
+        (BOUGHT, "The guarantee is valid for three years."),
+        (
+            BOUGHT,
+            "The guarantee is valid for three years from the date of purchase.",
+        ),
+        (
+            BOUGHT,
+            "The guarantee is valid for three years after purchase, for parts and labour.",
+        ),
+        (
+            BOUGHT,
+            "The guarantee is valid for three years from the day you bought it.",
+        ),
+        (
+            BOUGHT,
+            "The guarantee is valid for three years from 3 August 2024.",
+        ),
+        (
+            BOUGHT,
+            "The guarantee is valid for three years. Repairs start after delivery to our workshop.",
+        ),
+        (
+            STARTED,
+            "The guarantee is valid for three years from the start date.",
+        ),
+        (
+            STARTED,
+            "The guarantee is valid for three years from the start of the contract.",
+        ),
+        (
+            STARTED,
+            "The guarantee is valid for three years from that date.",
+        ),
+    ] {
+        let o = guarantee(known, sentence, "valid for three years");
+        assert_eq!(o.status, Status::Ready, "{sentence}: {o:?}");
+        // Three years that start on 3 August end on 2 August.
+        assert_eq!(o.date, Some(date(2027, 8, 2)), "{sentence}");
+    }
+}

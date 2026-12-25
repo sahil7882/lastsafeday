@@ -5,6 +5,7 @@ use super::group::{Group, Used};
 use super::{About, Action, Evidence, Outcome, Question, Status, clean_title};
 use crate::dates::*;
 use crate::facts::{Document, FactType, Kind};
+use crate::lang::{PeriodClass, Since};
 use crate::redact;
 use crate::verify::{Checked, Value, Verdict, VerifiedFact, date_class, period_class};
 use anyhow::Result;
@@ -144,6 +145,40 @@ impl Calculator<'_> {
         terms
     }
 
+    /// A length counted from delivery says nothing about a known purchase date.
+    fn other_start(&self) -> Option<String> {
+        let (doc, _) = self.fact(FactType::Duration)?;
+        let length = self.period(FactType::Duration)?;
+        let start = self.date(FactType::StartDate);
+        let purchase = self.date(FactType::PurchaseDate);
+        let known = |since: &Since| match since {
+            Since::NotSaid => true,
+            Since::Start => start.is_some(),
+            Since::Purchase => purchase.is_some(),
+            Since::Date(options) => [start, purchase]
+                .into_iter()
+                .flatten()
+                .any(|d| options.contains(&d)),
+            Since::SomethingElse => false,
+        };
+        let mut lengths = self.checked[*doc].analysis.periods.iter();
+        lengths
+            .any(|p| {
+                p.class == Some(PeriodClass::Duration) && p.period == length && !known(&p.since)
+            })
+            .then(|| {
+                let used = if start.is_some() {
+                    FactType::StartDate
+                } else {
+                    FactType::PurchaseDate
+                };
+                format!(
+                    "The length may be counted from something other than the {}.",
+                    used.label()
+                )
+            })
+    }
+
     fn main(&self) -> Result<Draft> {
         let notice = self.period(FactType::NoticePeriod);
         let anchor = match self.fact(FactType::NoticeAnchor).map(|(_, f)| f.value) {
@@ -186,6 +221,12 @@ impl Calculator<'_> {
         draft.used.extend(&term.basis);
         if terms.len() > 1 {
             draft.used.extend(terms[1..].iter().flat_map(|t| &t.basis));
+        }
+
+        if terms.iter().all(|t| t.basis[0] == FactType::Duration)
+            && let Some(why) = self.other_start()
+        {
+            draft.check(why);
         }
 
         let has_renewal = self.period(FactType::RenewalLength).is_some();
