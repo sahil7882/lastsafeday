@@ -434,3 +434,92 @@ fn two_contracts_in_one_document_are_told_apart_everywhere() {
     );
     assert!(!text.contains("Gym contract ("), "{text}");
 }
+
+#[test]
+fn a_question_can_be_answered_when_there_is_an_id() {
+    let f = Folder::new("answer-with-id");
+    let line = "Passport No. 533380006 Date of expiry 2 May 2031";
+    let passport = json!({
+        "file": "passport.txt", "kind": "id", "title": "Passport 533380006", "language": "en",
+        "other_party": "Office 533380006",
+        "facts": [{"obligation_id": "p533380006", "type": "expiry_date", "value": "2031-05-02", "quote": line}]
+    });
+    let mut card = passport.clone();
+    card["unclear"] = json!([{
+        "obligation_id": "p533380006", "question": "Is 533380006 still valid?", "quote": line,
+        "options": ["533380006", "no"]
+    }]);
+    f.file("passport.txt", line)
+        .file("phone.txt", PHONE)
+        .facts(json!([passport, card, phone("phone.txt", "phone")]));
+    f.check("2026-12-10");
+    let saved = std::fs::read_to_string(f.0.join("facts.json")).unwrap();
+    assert!(!saved.contains("533380006"), "{saved}");
+
+    f.facts(json!([passport, phone("phone.txt", "phone")]));
+    let first = f.check("2026-12-10");
+    let args = ["answer", "phone", "start_date", "2026-04-03"];
+    let (ok, text) = f.run(&[&args[..], &["--today", "2026-12-10"]].concat());
+    assert!(ok && text.contains("cancel by 3 Mar 2028"), "{text}");
+    // Without the number, the quote is still in the document.
+    for text in [first, text] {
+        assert!(text.contains("\"expiry 2 May 2031\""), "{text}");
+        assert!(text.contains("READY"), "{text}");
+    }
+}
+
+#[test]
+fn a_facts_file_without_id_numbers_is_left_alone() {
+    let f = Folder::new("facts-kept");
+    let mut contract = phone("phone.txt", "phone");
+    contract["title"] = json!("Phone 533380006");
+    f.file("phone.txt", PHONE).facts(json!([contract]));
+    let before = std::fs::read(f.0.join("facts.json")).unwrap();
+    f.check("2026-12-10");
+    assert_eq!(std::fs::read(f.0.join("facts.json")).unwrap(), before);
+}
+
+#[test]
+fn removing_a_number_never_hides_a_reason_for_check() {
+    let f = Folder::new("id-two-dates");
+    let line = "Dated 1 June 2030 No. 533380006 expires 2 May 2031";
+    f.file("card.txt", line).facts(json!([{
+        "file": "card.txt", "kind": "id", "title": "Card", "language": "en",
+        "facts": [{"obligation_id": "card", "type": "expiry_date", "value": "2031-05-02", "quote": line}]
+    }]));
+    // The second run reads the file without the number.
+    for text in [f.check("2026-12-10"), f.check("2026-12-10")] {
+        assert!(!text.contains("READY"), "{text}");
+        assert!(!text.contains("533380006"), "{text}");
+    }
+}
+
+#[test]
+fn deadlines_stay_apart_and_linked_without_their_numbers() {
+    let f = Folder::new("ids-renamed");
+    let fact = |id: &str, value: &str, quote: &str| json!({"obligation_id": id, "type": "expiry_date", "value": value, "quote": quote});
+    let one = "Passport 533380006 expires 2 May 2031.";
+    let two = "Passport 533380007 expires 3 June 2032.";
+    let letter = "Your passport 533380006 now expires 4 July 2033.";
+    f.file("ids.txt", &format!("{one}\n\n{two}"))
+        .file("letter.txt", letter)
+        .facts(json!([
+            {"file": "ids.txt", "kind": "id", "title": "Passports", "language": "en", "facts": [
+                fact("passport_533380006", "2031-05-02", one),
+                fact("passport_533380007", "2032-06-03", two)
+            ]},
+            {"file": "letter.txt", "kind": "other", "title": "Letter 533380006", "language": "en", "amends": "ids.txt",
+             "facts": [fact("passport_533380006", "2033-07-04", letter)]}
+        ]));
+    for text in [f.check("2026-12-10"), f.check("2026-12-10")] {
+        assert!(text.contains("4 Jul 2033"), "{text}");
+        assert!(text.contains("3 Jun 2032"), "{text}");
+        assert!(!text.contains("expires 2 May 2031"), "{text}");
+    }
+    let saved = std::fs::read_to_string(f.0.join("facts.json")).unwrap();
+    assert!(!saved.contains("53338000"), "{saved}");
+    assert!(
+        saved.contains("\"passport\"") && saved.contains("\"passport-2\""),
+        "{saved}"
+    );
+}

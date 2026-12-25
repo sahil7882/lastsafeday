@@ -85,11 +85,13 @@ pub fn scan(
         documents.push(reading.map_or_else(|why| not_read(file, &why), |r| document(file, r)));
     }
     letters::link(&mut documents, &letters);
-    FactsFile { documents }
+    let mut facts = FactsFile { documents };
+    redact::facts(&mut facts);
+    facts
 }
 
 fn document(file: &str, r: Reading) -> Document {
-    let mut d = Document {
+    Document {
         file: file.into(),
         kind: r.kind,
         title: r.title,
@@ -98,22 +100,6 @@ fn document(file: &str, r: Reading) -> Document {
         amends: None,
         facts: r.facts,
         unclear: vec![],
-    };
-    if d.kind == Kind::Id {
-        hide_numbers(&mut d);
-    }
-    d
-}
-
-/// The facts are saved, so an ID number mustn't be in them.
-fn hide_numbers(d: &mut Document) {
-    let hide = |s: &mut String| *s = redact::id_numbers(s);
-    hide(&mut d.title);
-    d.other_party.iter_mut().for_each(hide);
-    for f in &mut d.facts {
-        hide(&mut f.obligation_id);
-        hide(&mut f.quote);
-        hide(&mut f.value);
     }
 }
 

@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use jiff::civil::Date;
 use lastsafeday::answers::{self, Answer};
-use lastsafeday::facts::{FactType, FactsFile, Kind};
+use lastsafeday::facts::{FactType, FactsFile};
 use lastsafeday::{added, ai, check, dates::show, demo, output, read, redact, scan};
 use std::path::{Path, PathBuf};
 
@@ -140,8 +140,7 @@ fn main() -> Result<()> {
                 println!("Reading {n} of {}: {}", files.len(), output::plain(file));
             };
             let facts = quietly(|| scan::scan(&folder, &files, &|t| ollama.read(t), &progress));
-            std::fs::write(&path, serde_json::to_string_pretty(&facts)?)
-                .with_context(|| format!("can't write {}", path.display()))?;
+            save_facts(&path, &facts)?;
             println!();
             run_check(&path, now(today))
         }
@@ -173,11 +172,22 @@ fn main() -> Result<()> {
     }
 }
 
+/// Also removes ID numbers from the file.
 fn load_facts(path: &Path) -> Result<FactsFile> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("can't read {}", path.display()))?;
-    serde_json::from_str(&text)
-        .with_context(|| format!("{} doesn't follow the facts format", path.display()))
+    let mut facts = serde_json::from_str(&text)
+        .with_context(|| format!("{} doesn't follow the facts format", path.display()))?;
+    if redact::facts(&mut facts) {
+        save_facts(path, &facts)?;
+        println!("Removed ID numbers from {}.\n", path.display());
+    }
+    Ok(facts)
+}
+
+fn save_facts(path: &Path, facts: &FactsFile) -> Result<()> {
+    std::fs::write(path, serde_json::to_string_pretty(facts)?)
+        .with_context(|| format!("can't write {}", path.display()))
 }
 
 /// The document that an answer belongs to.
@@ -190,13 +200,7 @@ fn find_document(facts: &FactsFile, id: &str, file: Option<&str>) -> Result<Stri
             "No result has this id{}. Use the id shown after \"Answer with\".",
             if file.is_some() { " and file" } else { "" }
         ),
-        [(d, _)] => {
-            anyhow::ensure!(
-                d.kind != Kind::Id || redact::id_numbers(id) == id,
-                "This id looks like an ID number, so the answer wasn't saved. Change the id in facts.json."
-            );
-            Ok(d.file.clone())
-        }
+        [(d, _)] => Ok(d.file.clone()),
         _ => anyhow::bail!(
             "Several documents have this id. Add --file with one of: {}",
             output::plain(&names.join(", "))

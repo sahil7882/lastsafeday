@@ -82,7 +82,7 @@ result was a wrong date marked CHECK: the model followed a false note planted in
 seconds for each document on a laptop with a 4 GB graphics card.
 
 It writes `facts.json` to the folder. To read the documents again, add `--replace`. To try another model, add
-`--model NAME`. `scan` can't read photos and scans yet, and it doesn't connect a letter with the contract it changes.
+`--model NAME`. `scan` can't read photos and scans yet. If it isn't clear which contract a letter changes, it asks.
 
 ## Use it without an AI
 
@@ -146,8 +146,8 @@ It reads PDF, Word (`.docx`) and text files. Dates from photos and scans are alw
   `scan`. It refuses models that Ollama runs on its own servers.
 - With the plugin, Claude Code sends the documents it reads to Anthropic, under the terms of your Claude account.
   Leave out anything you don't want to send.
-- ID numbers are removed from quotes before a report, calendar or letter is written. The plugin deletes its
-  `facts.json` when a document is an ID.
+- ID numbers are removed from `facts.json` when you check it, and from reports, calendars and letters. They are found
+  by their form, so a very short number could be missed.
 
 ## Limits
 
