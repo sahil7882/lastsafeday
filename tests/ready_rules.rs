@@ -989,3 +989,80 @@ fn a_length_counted_from_the_known_date_is_ready() {
         assert_eq!(o.date, Some(date(2027, 8, 2)), "{sentence}");
     }
 }
+
+const TERM: &str = "The membership begins on 1 March 2026 for a term of 12 months.";
+
+/// A contract with a start and a length, more text, and more facts.
+fn term_and(more: &str, facts: Vec<Value>) -> Outcome {
+    let text = format!("{TERM}\n\n{more}");
+    let mut all = gym_facts();
+    all.truncate(2);
+    all[1]["quote"] = json!("a term of 12 months");
+    all.extend(facts);
+    one(vec![doc("a.txt", all)], &[("a.txt", &text)])
+}
+
+fn renewal_note(o: &Outcome) -> bool {
+    o.notes.iter().any(|n| n.contains("renew by itself, but"))
+}
+
+#[test]
+fn an_unreported_renewal_is_check() {
+    for more in [
+        "The membership renews automatically for further periods of 12 months.",
+        "It will be extended by a year unless you cancel.",
+        "You can cancel before the membership renews automatically.",
+        "Automatic renewal: yes.",
+        "This is an auto-renewing plan.",
+        "It rolls over each year.",
+        "After that it continues until you cancel.",
+        "The membership continues month to month after the term.",
+        "It is a rolling contract.",
+        "The gym will not close. The membership renews automatically.",
+    ] {
+        let o = term_and(more, vec![]);
+        assert_eq!(o.status, Status::Check, "{more}: {o:?}");
+        assert!(renewal_note(&o), "{more}: {:?}", o.notes);
+    }
+}
+
+#[test]
+fn other_mentions_of_a_renewal_stay_ready() {
+    for more in [
+        "The membership does not renew automatically.",
+        "It will not automatically be renewed.",
+        "There is no automatic renewal.",
+        "It ends without automatic extension.",
+        "The membership can be renewed by agreement.",
+        "Ask us about renewal prices.",
+        "Payments are taken automatically each month.",
+        "The rules continue to apply until the end of the term.",
+    ] {
+        let o = term_and(more, vec![]);
+        assert_eq!(o.status, Status::Ready, "{more}: {o:?}");
+        assert_eq!(o.date, Some(date(2027, 2, 28)), "{more}");
+    }
+}
+
+#[test]
+fn a_renewal_that_contradicts_the_reported_fact_is_check() {
+    let ends = "The trial class does not renew.";
+    let no = || vec![fact("auto_renews", "false", None, ends)];
+    let o = term_and(ends, no());
+    assert_eq!(o.status, Status::Ready, "{o:?}");
+    let o = term_and(
+        &format!("{ends} The membership renews automatically."),
+        no(),
+    );
+    assert_eq!(o.status, Status::Check, "{o:?}");
+    assert!(renewal_note(&o), "{:?}", o.notes);
+}
+
+#[test]
+fn a_cancel_by_date_does_not_need_the_renewal() {
+    let mut facts = gym_facts();
+    facts.truncate(4);
+    let o = one(vec![doc("gym.txt", facts)], &[("gym.txt", GYM)]);
+    assert_eq!(o.status, Status::Ready, "{o:?}");
+    assert_eq!(o.date, Some(date(2026, 12, 30)));
+}

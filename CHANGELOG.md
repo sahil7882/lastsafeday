@@ -11,6 +11,7 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
   prints the command to use. A result that uses your answer is never READY.
 - **Fixed a wrong READY date:** a length counted from something else, such as "three years from the date of delivery",
   was counted from the purchase or start date. It is now CHECK.
+- **Fixed a misleading READY date:** if a contract renews by itself but the AI doesn't report it, "ends on" is now CHECK.
 - Two contracts in one document are told apart, such as "Broadband and TV (tv)" and "Broadband and TV (broadband)".
 
 ## 0.1.0

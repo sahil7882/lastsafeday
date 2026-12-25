@@ -144,6 +144,20 @@ re!(
     r"\b(?:may|can|could|option\w*|request|agree(?:s|d)?|by (?:mutual )?agreement)\b"
 );
 
+// For finding a renewal that nobody reported.
+re!(
+    RENEWAL_WORD,
+    r"\b(?:renew\w*|roll(?:s|ed|ing)? over|extend(?:s|ed)?|extensions?|prolong\w*)\b"
+);
+re!(
+    RENEWAL_BY_ITSELF,
+    r"\bautomatic(?:ally)?\b|\bunless\b|\buntil (?:\w+ ){0,4}(?:cancel\w*|terminat\w*|notice)\b"
+);
+re!(
+    RENEWAL_SAID,
+    r"\bauto-?renew\w*|\brenews\b|\brolls over\b|\brolling (?:\w+ )?(?:contract|agreement|basis|term|membership|subscription|tenancy)\b|\bcontinu\w* (?:\w+ ){0,4}?(?:automatically|month[- ]to[- ]month|monthly basis|after (?:the|that|this) (?:\w+ )?(?:term|period|end)|until (?:\w+ ){0,4}(?:cancel\w*|terminat\w*|notice))\b"
+);
+
 re!(ANCHOR_ANY, r"\bat any time\b|\bany time\b");
 re!(
     ANCHOR_QUARTER,
@@ -563,7 +577,11 @@ pub fn analyze(text: &str) -> Analysis {
             }
         })
         .collect();
-    Analysis { dates, periods }
+    Analysis {
+        dates,
+        periods,
+        may_renew: may_renew(text),
+    }
 }
 
 fn auto_renews(text: &str) -> Option<bool> {
@@ -572,6 +590,15 @@ fn auto_renews(text: &str) -> Option<bool> {
         return Some(false);
     }
     (RENEWS_ITSELF.is_match(text) && !RENEWS_MAYBE.is_match(text)).then_some(true)
+}
+
+fn may_renew(text: &str) -> bool {
+    let said = RENEWAL_SAID.find_iter(text).map(|m| (m, true));
+    let words = RENEWAL_WORD.find_iter(text).map(|m| (m, false));
+    said.chain(words).any(|(m, clear)| {
+        let s = sentence(text, &m.range());
+        !negated(text, s.start, m.start()) && (clear || RENEWAL_BY_ITSELF.is_match(&text[s]))
+    })
 }
 
 fn anchor(text: &str) -> Option<Anchor> {

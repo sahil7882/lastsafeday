@@ -444,6 +444,9 @@ impl Calculator<'_> {
         {
             d.check("The document mentions a notice period that wasn't reported.");
         }
+        if matches!(d.action, Action::Ends | Action::Expires) && self.unreported_renewal() {
+            d.check("The text suggests that it may renew by itself, but that wasn't reported.");
+        }
         for q in &self.g.questions {
             d.status = Status::Answer;
             d.question = Some(q.clone());
@@ -577,6 +580,21 @@ impl Calculator<'_> {
             }
         }
         None
+    }
+
+    /// Someone who reads "ends on" would think that they don't have to act.
+    fn unreported_renewal(&self) -> bool {
+        let renews = Value::Bool(true);
+        let reported = self.fact(FactType::AutoRenews);
+        if reported.is_some_and(|(_, f)| f.value == Some(renews))
+            || self.claimed(FactType::AutoRenews, renews)
+        {
+            return false;
+        }
+        // A letter that ends the renewal replaces what the contract says.
+        let source = reported.map_or(self.g.root, |(i, _)| *i);
+        let mut docs = self.g.docs.iter();
+        docs.any(|i| (source == self.g.root || *i == source) && self.checked[*i].analysis.may_renew)
     }
 
     fn unreported_notice(&self) -> bool {
