@@ -81,8 +81,8 @@ result was a wrong date marked CHECK: the model followed a false note planted in
 seconds for each document on a laptop with a 4 GB graphics card.
 
 It writes `facts.json` to the folder. To read the documents again, add `--replace`. To try another model, add
-`--model NAME`. `scan` reads photos if the model can, but never marks them READY. It can't read HEIC photos and
-scanned PDFs yet. If it isn't clear which contract a letter changes, it asks.
+`--model NAME`. `scan` reads photos and scanned PDFs if the model can, but never marks them READY. It can't
+read HEIC photos. If it isn't clear which contract a letter changes, it asks.
 
 ## Use it without an AI
 
