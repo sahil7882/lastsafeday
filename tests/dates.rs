@@ -154,6 +154,89 @@ fn period_end_on_the_exact_day_counts() {
 }
 
 #[test]
+fn last_day_to_give_notice() {
+    let last = |end, notice, anchor| last_notice_for(end, notice, anchor).unwrap();
+    for (end, notice, anchor, expected) in [
+        (
+            date(2027, 3, 31),
+            months(3),
+            Anchor::EndOfQuarter,
+            date(2026, 12, 31),
+        ),
+        (
+            date(2027, 3, 31),
+            days(42),
+            Anchor::EndOfQuarter,
+            date(2027, 2, 17),
+        ),
+        // 31 March could be too late for 30 June, so the earlier day is used.
+        (
+            date(2027, 6, 30),
+            months(3),
+            Anchor::EndOfQuarter,
+            date(2027, 3, 30),
+        ),
+        (
+            date(2027, 2, 28),
+            months(1),
+            Anchor::EndOfMonth,
+            date(2027, 1, 28),
+        ),
+        (
+            date(2027, 12, 31),
+            months(1),
+            Anchor::EndOfYear,
+            date(2027, 11, 30),
+        ),
+        // 31 January 2027 is a Sunday, so a Friday leaves no business day.
+        (
+            date(2027, 1, 31),
+            Period::new(1, Unit::BusinessDays),
+            Anchor::EndOfMonth,
+            date(2027, 1, 28),
+        ),
+    ] {
+        assert_eq!(last(end, notice, anchor), expected, "{notice} to {end}");
+    }
+}
+
+#[test]
+fn notice_on_the_last_day_is_never_too_late() {
+    let notices = [
+        days(1),
+        days(14),
+        days(30),
+        days(42),
+        months(1),
+        months(3),
+        months(6),
+        Period::new(10, Unit::BusinessDays),
+    ];
+    for anchor in [Anchor::EndOfMonth, Anchor::EndOfQuarter, Anchor::EndOfYear] {
+        for notice in notices {
+            let mut today = date(2026, 12, 1);
+            while today < date(2028, 4, 1) {
+                let end = end_if_given(today, notice, anchor).unwrap();
+                let last = last_notice_for(end, notice, anchor).unwrap();
+                assert!(
+                    end_if_given(last, notice, anchor).unwrap() <= end,
+                    "{notice} on {today}"
+                );
+                if notice.unit == Unit::Days {
+                    let after = last.tomorrow().unwrap();
+                    assert!(last >= today, "{notice} on {today}");
+                    assert!(
+                        end_if_given(after, notice, anchor).unwrap() > end,
+                        "{notice} on {today}"
+                    );
+                }
+                today = today.tomorrow().unwrap();
+            }
+        }
+    }
+}
+
+#[test]
 fn ten_business_days() {
     let p = Period::new(10, Unit::BusinessDays);
     assert_eq!(

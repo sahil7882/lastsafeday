@@ -95,7 +95,7 @@ for what it needs.
 
 Put the full results in your last message, not only in earlier ones. List them soonest first, using the program's own status, date and quote:
 
-- **READY:** the date is confirmed by the document's own words.
+- **READY:** the date is confirmed by the document's own words. If the program printed "give notice by", say that date too.
 - **CHECK:** say what couldn't be confirmed, and ask the user to compare it with the original.
 - **ANSWER:** ask the user the question. If the program printed `Answer with:` and the user replies, run that command
   with exactly what they said, then report the new result. It will be CHECK, not READY. **Never answer for the user,**

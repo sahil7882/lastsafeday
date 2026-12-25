@@ -227,6 +227,17 @@ pub fn end_if_given(given: Date, notice: Period, anchor: Anchor) -> Result<Date>
     period_end(d, anchor)
 }
 
+/// Last day to give notice so that the contract ends on `end`, a period end.
+/// Counting back and counting forward can differ when months have different
+/// lengths or on weekends. This is a day that is in time either way.
+pub fn last_notice_for(end: Date, notice: Period, anchor: Anchor) -> Result<Date> {
+    let mut d = notice_deadline(end, notice)?;
+    while end_if_given(d, notice, anchor)? > end {
+        d = d.yesterday()?;
+    }
+    Ok(d)
+}
+
 /// First month, quarter or year end on or after `d`.
 pub fn period_end(d: Date, anchor: Anchor) -> Result<Date> {
     let month = match anchor {

@@ -465,6 +465,52 @@ fn rolling_contract() {
     assert_eq!(all[0].status, Status::Ready, "{all:#?}");
 }
 
+fn month_end(today: Date, unclear: bool) -> Outcome {
+    let quote = "one month's notice to the end of a month";
+    let mut d = doc(
+        "a.txt",
+        vec![
+            fact("notice_period", "1", Some("months"), quote),
+            fact("notice_anchor", "end_of_month", None, quote),
+        ],
+    );
+    if unclear {
+        d["unclear"] = json!([{"obligation_id": "gym", "question": "Which plan?"}]);
+    }
+    let text = format!("This is a rolling contract. You must give {quote}.");
+    check_docs(vec![d], &[("a.txt", &text)], today).remove(0)
+}
+
+#[test]
+fn last_day_to_give_notice_is_shown() {
+    let o = month_end(date(2027, 1, 20), false);
+    assert_eq!(
+        (o.status, o.date),
+        (Status::Ready, Some(date(2027, 2, 28))),
+        "{o:#?}"
+    );
+    assert_eq!(
+        o.notes,
+        ["To end on 28 Feb 2027, give notice by 28 Jan 2027."]
+    );
+    // On the last day itself.
+    assert_eq!(month_end(date(2027, 1, 28), false).status, Status::Ready);
+    // From here, a month back from 28 February has passed, but a month from today still fits.
+    for day in [29, 30, 31] {
+        let o = month_end(date(2027, 1, day), false);
+        assert_eq!(
+            (o.status, o.date),
+            (Status::Check, Some(date(2027, 2, 28))),
+            "{o:#?}"
+        );
+        assert!(o.notes[0].contains("28 Jan 2027"), "{o:#?}");
+    }
+    // An open question comes first.
+    let o = month_end(date(2027, 1, 20), true);
+    assert_eq!(o.status, Status::Answer);
+    assert!(o.notes.is_empty(), "{o:#?}");
+}
+
 #[test]
 fn later_letter_replaces_the_notice_period() {
     let letter = "Changes to your membership. You may now cancel by giving 30 days' notice before the end of the term.";
