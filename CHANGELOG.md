@@ -4,6 +4,9 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
 
 ## Unreleased
 
+- **Read documents with a model on your computer:** `lastsafeday scan FOLDER` uses Ollama, and documents never leave your
+  computer. Small models make mistakes, so expect more CHECK and ANSWER than with Claude. It can't read photos and scans yet.
+- Building from source needs Rust 1.97.1 or later.
 - **Answer a question** with `lastsafeday answer`, such as `lastsafeday answer car notice_period 30 days`. The program
   prints the command to use. A result that uses your answer is never READY.
 - Two contracts in one document are told apart, such as "Broadband and TV (tv)" and "Broadband and TV (broadband)".

@@ -2,7 +2,7 @@
 name = "lastsafeday"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.97.1"
 description = "Finds the last safe day to act in your contracts, warranties and IDs"
 repository = "https://github.com/sahil7882/lastsafeday"
 license = "MIT"
@@ -21,9 +21,12 @@ jiff = { version = "1", features = ["serde"] }
 pdf_oxide = "0.3"
 quick-xml = "0.42"
 regex = "1"
+rig-core = { version = "=0.47.2", default-features = false }
+rig-reqwest = { version = "=0.47.2", default-features = false }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [profile.release]

@@ -66,6 +66,24 @@ Anthropic.
 In our test with Claude Sonnet on the ten made-up cases in [`examples/`](examples), all 11 deadlines were as expected
 and no wrong date was READY. That is a small test on clean documents, not proof that it's always right.
 
+## Use it with a model on your computer
+
+`scan` reads the documents with [Ollama](https://ollama.com), so they never leave your computer. It isn't in a release
+yet: build it from source as shown under [Install](#install).
+
+```bash
+ollama pull qwen3.5:4b
+lastsafeday scan ~/Documents/contracts
+```
+
+Small models make more mistakes than Claude, so expect more CHECK and ANSWER. In our test with `qwen3.5:4b` on the
+ten made-up cases in [`examples/`](examples), 8 of 11 deadlines were as expected and no wrong date was READY. One
+result was a wrong date marked CHECK: the model followed a false note planted in the document. Reading took about 20
+seconds for each document on a laptop with a 4 GB graphics card.
+
+It writes `facts.json` to the folder. To read the documents again, add `--replace`. To try another model, add
+`--model NAME`. `scan` can't read photos and scans yet, and it doesn't connect a letter with the contract it changes.
+
 ## Use it without an AI
 
 See it work on ten made-up cases, with no AI and no documents of your own:
@@ -124,7 +142,8 @@ It reads PDF, Word (`.docx`) and text files. Dates from photos and scans are alw
 
 ## Privacy
 
-- The program works on your computer and makes no network connections.
+- The program works on your computer. Its only network connection is to Ollama on the same computer, when you use
+  `scan`. It refuses models that Ollama runs on its own servers.
 - With the plugin, Claude Code sends the documents it reads to Anthropic, under the terms of your Claude account.
   Leave out anything you don't want to send.
 - ID numbers are removed from quotes before a report, calendar or letter is written. The plugin deletes its

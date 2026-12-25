@@ -5,7 +5,7 @@ use clap::{Parser, Subcommand};
 use jiff::civil::Date;
 use lastsafeday::answers::{self, Answer};
 use lastsafeday::facts::{FactType, FactsFile, Kind};
-use lastsafeday::{added, check, dates::show, demo, output, read, redact};
+use lastsafeday::{added, ai, check, dates::show, demo, output, read, redact, scan};
 use std::path::{Path, PathBuf};
 
 /// Finds the last safe day to act in your paperwork.
@@ -18,6 +18,25 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Read the documents in a folder with an AI model on this computer.
+    ///
+    /// Needs Ollama (https://ollama.com). Documents aren't sent anywhere.
+    Scan {
+        #[arg(default_value = ".")]
+        folder: PathBuf,
+        /// A model that you installed with "ollama pull".
+        #[arg(long, default_value = ai::DEFAULT_MODEL)]
+        model: String,
+        /// Replace the facts.json from an earlier scan.
+        #[arg(long)]
+        replace: bool,
+        /// The port that Ollama uses on this computer.
+        #[arg(long, default_value_t = 11434)]
+        port: u16,
+        /// Use this date as today (YYYY-MM-DD).
+        #[arg(long)]
+        today: Option<Date>,
+    },
     /// Check the facts an AI reported and calculate the deadlines.
     Check {
         /// The facts file. The documents must be in the same folder or below it.
@@ -96,6 +115,35 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             finish(&folder, vec![], today)
+        }
+        Command::Scan {
+            folder,
+            model,
+            replace,
+            port,
+            today,
+        } => {
+            let path = folder.join("facts.json");
+            anyhow::ensure!(
+                replace || !path.exists(),
+                "{} already exists. Use --replace to read the documents again and replace it",
+                path.display()
+            );
+            let files = scan::find(&folder)?;
+            anyhow::ensure!(
+                !files.is_empty(),
+                "there are no documents in {}",
+                folder.display()
+            );
+            let ollama = ai::Ollama::connect(port, &model)?;
+            let progress = |n: usize, file: &str| {
+                println!("Reading {n} of {}: {}", files.len(), output::plain(file));
+            };
+            let facts = quietly(|| scan::scan(&folder, &files, &|t| ollama.read(t), &progress));
+            std::fs::write(&path, serde_json::to_string_pretty(&facts)?)
+                .with_context(|| format!("can't write {}", path.display()))?;
+            println!();
+            run_check(&path, now(today))
         }
         Command::Answer {
             id,
