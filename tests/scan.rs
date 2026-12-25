@@ -142,7 +142,7 @@ fn gym() -> Value {
 fn documents_are_read_checked_and_saved() {
     let f = Folder::new("good");
     f.file("sub/gym.txt", GYM)
-        .file("photo.jpg", "x")
+        .file("photo.heic", "x")
         .file("notes.csv", "x")
         .file(".hidden/a.txt", "x")
         .file("lastsafeday/old.txt", "x");
@@ -152,7 +152,7 @@ fn documents_are_read_checked_and_saved() {
     assert!(text.contains("READY   My contract"), "{text}");
     assert!(text.contains("cancel by 30 Dec 2026"), "{text}");
     assert!(text.contains("Reading 2 of 2: sub/gym.txt"), "{text}");
-    assert!(text.contains("scan can't read photos yet"), "{text}");
+    assert!(text.contains("scan can't open HEIC photos"), "{text}");
     assert!(f.read("facts.json").contains("sub/gym.txt"));
 
     let sent = requests.lock().unwrap();
@@ -214,6 +214,60 @@ fn unusable_replies_become_questions_and_the_rest_goes_on() {
     assert!(text.contains("doesn't follow the facts format"), "{text}");
     assert_eq!(text.matches("ANSWER").count(), 2, "{text}");
     assert_eq!(text.matches("READY").count(), 1, "{text}");
+}
+
+#[test]
+fn a_photo_is_copied_first_and_never_ready() {
+    let f = Folder::new("photo");
+    f.file("gym.jpg", "photo");
+    let (port, requests) = ollama(vec![
+        ("Copy all the text", says("stop", GYM)),
+        ("GYM", gym()),
+    ]);
+    let (ok, text) = f.scan(port, &[]);
+    assert!(ok && !text.contains("READY"), "{text}");
+    assert!(
+        text.contains("CHECK") && text.contains("cancel by 30 Dec 2026"),
+        "{text}"
+    );
+    assert!(text.contains("compare it with the original"), "{text}");
+    let sent = requests.lock().unwrap();
+    assert_eq!(sent.len(), 2);
+    let copy = sent[0]["messages"].as_array().unwrap();
+    assert_eq!(
+        copy.last().unwrap()["images"],
+        json!(["cGhvdG8="]),
+        "{copy:?}"
+    );
+    assert!(sent[0].get("format").is_none(), "{:?}", sent[0]);
+}
+
+#[test]
+fn a_date_in_a_photo_that_can_be_read_two_ways_is_asked_about() {
+    let f = Folder::new("photo-date");
+    f.file("card.png", "photo");
+    let line = "CARD. Valid until 03/04/2027.";
+    let facts = json!([{"fact": "expiry_date", "quote": line, "value": "2027-04-03"}]);
+    let card = form("other", json!(""), &[("card", facts)]);
+    let (port, _) = ollama(vec![
+        ("Copy all the text", says("stop", line)),
+        ("CARD", says("stop", &card.to_string())),
+    ]);
+    let (ok, text) = f.scan(port, &[]);
+    assert!(ok && text.contains("ANSWER"), "{text}");
+    assert!(
+        text.contains("4 Mar 2027 or 3 Apr 2027") || text.contains("3 Apr 2027 or 4 Mar 2027"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_photo_without_text_is_reported() {
+    let f = Folder::new("photo-empty");
+    f.file("wall.jpg", "photo");
+    let (port, _) = ollama(vec![("Copy all the text", says("stop", " "))]);
+    let (ok, text) = f.scan(port, &[]);
+    assert!(ok && text.contains("no text was found in it"), "{text}");
 }
 
 #[test]

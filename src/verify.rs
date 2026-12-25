@@ -174,6 +174,17 @@ pub fn verify(fact: &Fact, doc: &Checked) -> VerifiedFact {
     };
     let label = fact.fact_type.label();
     let no = |why: String| Verdict::Unconfirmed(why);
+    if doc.problem.is_some()
+        && let (Some(Value::Date(d)), Some(lang)) = (value, doc.language)
+    {
+        // There is no text to look at, but the reported words can show that the
+        // date can be read two ways.
+        let mut dates = (lang.analyze)(&fact.quote).dates.into_iter();
+        if let Some(f) = dates.find(|f| f.options.len() > 1 && f.options.contains(&d)) {
+            out.verdict = Verdict::Ambiguous(f.options);
+            return out;
+        }
+    }
     let (Some(value), None, Some(lang)) = (value, &doc.problem, doc.language) else {
         out.verdict = no(match (&doc.problem, value) {
             (Some(p), Some(_)) => p.clone(),
