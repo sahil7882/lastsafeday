@@ -10,6 +10,7 @@ pub static ENGLISH: Language = Language {
     analyze,
     auto_renews,
     anchor,
+    length_from,
     mentions_receipt,
     mentions_method,
 };
@@ -159,6 +160,14 @@ re!(
 re!(
     ANCHOR_TERM,
     r"\b(?:end|expir\w*|conclusion)(?: date)? of (?:\w+ ){0,4}(?:term|period|contract|agreement|membership|subscription|policy|tenancy|lease|(?:insurance|contract|policy|membership) year)\b|\bbefore (?:the |its |your |any |each )?(?:renewal|expiry|end date)\b|\bbefore (?:it|the \w+|your \w+) (?:renews|ends|expires)\b"
+);
+re!(
+    COUNTED_FROM,
+    r"^,? (?:from|after|starting (?:on|from)|beginning (?:on|from)) (?:the |your )?(?:(?P<purchase>date of purchase|purchase date|day of purchase|purchase)|(?P<start>start date|start of the (?:contract|term|policy|agreement|membership)))[.,;]?$"
+);
+re!(
+    NOT_FIXED,
+    r"\b(?:if|unless|when|where|once|provided|only|may|might|can|could|except|excluding|up to|at least|at most|maximum|minimum|than|about|approximately|around|nearly|almost|not|never|no|without)\b|n't\b"
 );
 re!(
     RECEIPT,
@@ -584,6 +593,25 @@ fn anchor(text: &str) -> Option<Anchor> {
     }
 }
 
+fn length_from(text: &str) -> Option<(Period, DateClass)> {
+    let text = text.trim();
+    let [(span, period)] = find_periods(text).try_into().ok()?;
+    let (class, _) = classify_period(text, &span)?;
+    if class != PeriodClass::Duration || NOT_FIXED.is_match(text) {
+        return None;
+    }
+    let from = COUNTED_FROM.captures(&text[span.end..])?;
+    let start = from.name("start").is_some();
+    Some((
+        period,
+        if start {
+            DateClass::Start
+        } else {
+            DateClass::Purchase
+        },
+    ))
+}
+
 fn mentions_receipt(text: &str) -> bool {
     RECEIPT.is_match(text)
 }
@@ -681,6 +709,38 @@ mod tests {
         assert_eq!(auto_renews("does not renew automatically"), Some(false));
         assert_eq!(auto_renews("may be renewed by agreement"), None);
         assert_eq!(auto_renews("ends after a year"), None);
+    }
+
+    #[test]
+    fn what_a_length_is_counted_from() {
+        let years = |n, from| Some((Period::new(n, Unit::Years), from));
+        for (text, expected) in [
+            (
+                "The guarantee is valid for three years from the date of purchase.",
+                years(3, DateClass::Purchase),
+            ),
+            (
+                "Warranty: 2 years from purchase",
+                years(2, DateClass::Purchase),
+            ),
+            (
+                "The contract runs for 2 years from the start date.",
+                years(2, DateClass::Start),
+            ),
+            ("Warranty: 2 years from delivery", None),
+            ("Warranty: 2 years from purchase or delivery", None),
+            ("Warranty: 2 years from the purchase of the house", None),
+            ("Warranty: at least 2 years from purchase", None),
+            (
+                "Warranty: 2 years from purchase, 5 years for the motor",
+                None,
+            ),
+            ("The warranty can last 2 years from purchase", None),
+            ("Extended by 2 years from purchase", None),
+            ("Refunds within 2 years from purchase", None),
+        ] {
+            assert_eq!(length_from(text), expected, "{text}");
+        }
     }
 
     #[test]

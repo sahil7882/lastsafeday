@@ -324,3 +324,97 @@ fn two_contracts_never_share_an_id() {
         ]
     );
 }
+
+/// Scans a guarantee for which the AI calculated the expiry date itself.
+fn guarantee(name: &str, gap: &str, sentence: &str, expiry: &str) -> String {
+    let f = Folder::new(name);
+    let text = format!("WASHER. Date of purchase: 3 August 2024{gap}{sentence}");
+    f.file("washer.txt", &text);
+    let facts = json!([
+        {"fact": "purchase_date", "quote": "Date of purchase: 3 August 2024", "value": "2024-08-03"},
+        {"fact": "expiry_date", "quote": sentence, "value": expiry}
+    ]);
+    let reading = form("warranty", json!(""), &[("washer", facts)]);
+    let (port, _) = ollama(vec![("WASHER", says("stop", &reading.to_string()))]);
+    let (ok, text) = f.scan(port, &[]);
+    assert!(ok, "{text}");
+    text
+}
+
+#[test]
+fn a_date_the_ai_calculated_is_calculated_again() {
+    let sentence = "The guarantee is valid for three years from the date of purchase.";
+    // Three years that start on 3 August end on 2 August.
+    for (name, gap, expiry) in [
+        ("day-off", "\n", "2027-08-03"),
+        ("same", "\n", "2027-08-02"),
+        ("paragraph", "\n\n", "2027-08-03"),
+    ] {
+        let text = guarantee(name, gap, sentence, expiry);
+        assert!(text.contains("READY   My warranty"), "{name}: {text}");
+        assert!(text.contains("ends 2 Aug 2027"), "{name}: {text}");
+        assert!(!text.contains("3 Aug 2027"), "{name}: {text}");
+    }
+}
+
+#[test]
+fn a_calculated_date_is_not_ready_when_the_length_is_unclear() {
+    let good = "The guarantee is valid for three years from the date of purchase.";
+    for (name, sentence, expiry) in [
+        // Another date than the length gives.
+        ("far", good, "2029-08-03"),
+        // Counted from something else, or it doesn't say from what.
+        (
+            "delivery",
+            "The guarantee is valid for three years from the date of delivery.",
+            "2027-08-03",
+        ),
+        (
+            "nothing",
+            "The guarantee is valid for three years.",
+            "2027-08-03",
+        ),
+        // Not a fixed length, or only under a condition.
+        (
+            "up-to",
+            "The guarantee is valid for up to three years from the date of purchase.",
+            "2027-08-03",
+        ),
+        (
+            "if",
+            "If you register, the guarantee is valid for three years from the date of purchase.",
+            "2027-08-03",
+        ),
+        (
+            "not",
+            "The guarantee is not valid for three years from the date of purchase.",
+            "2027-08-03",
+        ),
+        // Two lengths, in one sentence or in two.
+        (
+            "two",
+            "The guarantee is valid for three years from the date of purchase and the motor for ten years.",
+            "2027-08-03",
+        ),
+        (
+            "other",
+            "The guarantee is valid for three years from the date of purchase.\n\nThe guarantee lasts five years.",
+            "2027-08-03",
+        ),
+        // Another date that could change the meaning.
+        (
+            "date",
+            "From 1 May 2025 the guarantee is valid for three years from the date of purchase.",
+            "2027-08-03",
+        ),
+        // Another kind of period.
+        (
+            "claim",
+            "Claims must be made within three years from the date of purchase.",
+            "2027-08-03",
+        ),
+    ] {
+        let text = guarantee(name, "\n", sentence, expiry);
+        assert!(!text.contains("READY"), "{name}: {text}");
+    }
+}
