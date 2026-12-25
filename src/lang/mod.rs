@@ -60,6 +60,9 @@ pub struct FoundPeriod {
 pub struct Analysis {
     pub dates: Vec<FoundDate>,
     pub periods: Vec<FoundPeriod>,
+    /// Something in the text may renew by itself. Looser than `auto_renews`,
+    /// because it only ever lowers a result to CHECK.
+    pub may_renew: bool,
 }
 
 #[derive(Debug)]
