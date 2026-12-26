@@ -714,3 +714,37 @@ fn the_calendar_starts_with_this_week_and_goes_to_any_month() {
         );
     }
 }
+
+#[test]
+fn the_page_is_arranged_by_how_much_is_urgent() {
+    let end = |i: usize, value: &str| {
+        let quote = format!("ends on {value}");
+        document(
+            "a.txt",
+            "contract",
+            &format!("C{i}"),
+            ("end_date", value, &quote),
+        )
+    };
+    for (soon, later, layout) in [
+        (0, 1, "alone"),
+        (6, 5, "even"),
+        (20, 4, "crowded"),
+        (12, 30, "even"),
+    ] {
+        let mut all: Vec<Value> = (0..soon).map(|i| end(i, "2026-12-20")).collect();
+        all.extend((0..later).map(|i| end(100 + i, "2028-01-01")));
+        for (i, d) in all.iter_mut().enumerate() {
+            d["facts"][0]["obligation_id"] = json!(format!("a{i}"));
+        }
+        let open = Open::new(&[("a.txt", "x")], Some(json!(all)));
+        let page = open.get("").1;
+        assert!(
+            page.contains(&format!("<main id=\"main\" class=\"{layout}\"")),
+            "{soon}: {page}"
+        );
+        assert_eq!(page.contains("What to do soon"), soon > 0);
+        assert!(page.contains("What comes later"));
+        assert_eq!(open.results().len(), soon + later);
+    }
+}

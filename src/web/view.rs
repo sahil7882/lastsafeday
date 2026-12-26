@@ -78,7 +78,12 @@ struct Fact {
 struct Home {
     top: Top,
     hero: Option<Hero>,
-    groups: Vec<Group>,
+    /// What to do in the next 30 days, beside the calendar.
+    soon: Vec<Group>,
+    /// Everything else, below both.
+    later: Vec<Group>,
+    /// How the parts are arranged, so that no large gap is left.
+    layout: &'static str,
     calendar: Calendar,
 }
 
@@ -154,13 +159,35 @@ pub fn home(app: &App, r: &Results, month: Option<&str>) -> Result<String> {
     // The next day to act, or a question if there is none.
     let next = sorted[NEXT..NEXT + 3].iter().flatten().next();
     let next = next.or(sorted.iter().flatten().next()).copied();
+    let (soon, later) = groups(r, sorted, next)
+        .into_iter()
+        .partition::<Vec<_>, _>(|g| GROUPS[..LATER].contains(&g.name));
+    let rows = |all: &[Group]| all.iter().map(|g| g.rows.len()).sum();
+    let layout = layout(rows(&soon), rows(&later));
     Ok(Home {
         top,
         hero: next.map(|i| hero(r, i, None)),
-        groups: groups(r, sorted, next),
+        soon,
+        later,
+        layout,
         calendar: calendar::build(r, month),
     }
     .render()?)
+}
+
+/// Chooses the arrangement that leaves the smaller gap, from about how tall the
+/// parts are. Below the calendar, the later ones stand in two columns.
+fn layout(soon: usize, later: usize) -> &'static str {
+    const CALENDAR: usize = 750;
+    const ROW: usize = 78;
+    let tall = soon * ROW;
+    let across = CALENDAR.abs_diff(tall);
+    let below = (CALENDAR + later * ROW / 2).abs_diff(tall);
+    match soon {
+        0 => "alone",
+        _ if below < across => "crowded",
+        _ => "even",
+    }
 }
 
 /// `failed` is an answer that couldn't be saved, and why.
@@ -258,6 +285,8 @@ const GROUPS: [&str; 6] = [
 ];
 /// The first group with days that are still to come.
 const NEXT: usize = 1;
+/// The first group that isn't urgent.
+const LATER: usize = 3;
 
 /// The results in their groups, soonest first.
 fn sorted(r: &Results) -> [Vec<usize>; GROUPS.len()] {

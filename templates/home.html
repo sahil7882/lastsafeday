@@ -1,10 +1,9 @@
 {% extends "base.html" %}
-{% import "parts.html" as parts %}
 {% block class %}home{% endblock %}
 {% block content %}
 {% let home = true %}
 {% if let Some(h) = hero %}{% include "hero.html" %}{% endif %}
-<main id="main">
+<main id="main" class="{{ layout }}">
 <section class="card calendar" aria-labelledby="month">
 <header>
 <h2 id="month">{{ calendar.title }}</h2>
@@ -34,23 +33,17 @@
 <li><i class="time"></i> Time left until the next deadline</li>
 </ul>
 </section>
-<nav class="todo" aria-label="All deadlines">
-{% for g in groups %}
-<section class="card">
-<h2>{{ g.name }}</h2>
-<ul>
-{% for r in g.rows %}
-<li><a class="row {{ r.status }}" href="result/{{ r.key }}"{% if let Some(n) = r.days %} data-days="{{ n }}"{% endif %} data-name="{{ r.title }}" data-when="{{ r.date }}"{% if r.chosen %} data-chosen{% endif %}>
-{% if r.day.is_empty() %}<span class="tile ask" aria-hidden="true"><b>?</b></span>{% else %}<span class="tile" aria-hidden="true"><span>{{ r.month }}</span><b>{{ r.day }}</b>{% if !r.year.is_empty() %}<small>{{ r.year }}</small>{% endif %}</span>{% endif %}
-<span class="name">{{ r.title }}</span>
-<span class="what">{{ r.label }}<span class="quiet"> {{ r.date }}</span></span>
-<span class="far">{{ r.distance }}</span>
-<span class="state">{% call parts::shape(r.status) %}{% endcall %} {% call parts::words(r.status) %}{% endcall %}</span>
-</a></li>
-{% endfor %}
-</ul>
-</section>
-{% endfor %}
+{% if !soon.is_empty() %}
+<nav class="soon" aria-label="What to do soon">
+{% let groups = &soon %}
+{% include "groups.html" %}
 </nav>
+{% endif %}
+{% if !later.is_empty() %}
+<nav class="later" aria-label="What comes later">
+{% let groups = &later %}
+{% include "groups.html" %}
+</nav>
+{% endif %}
 </main>
 {% endblock %}

@@ -114,8 +114,11 @@ p, li, h1, h2, h3, code, .text { overflow-wrap: anywhere; }
 .problem { margin-bottom: 12px; font-size: 14px; line-height: 20px; color: var(--ember); }
 
 /* Home: the calendar and the list */
-.home main { display: grid; grid-template-columns: 1fr 392px; gap: 16px; align-items: start; margin-top: 16px; }
-.calendar { padding-top: 16px; }
+.home main { display: grid; grid-template: "calendar soon" "later later" / minmax(0, 1fr) 392px; gap: 16px; align-items: start; margin-top: 16px; }
+/* More to do soon than the calendar is tall */
+.home .crowded { grid-template: "calendar soon" auto "later soon" 1fr / minmax(0, 1fr) 392px; }
+.home .alone { grid-template: "calendar" auto "later" auto / minmax(0, 1fr); }
+.calendar { grid-area: calendar; padding-top: 16px; }
 .calendar header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .calendar h2 { font-size: 22px; line-height: 32px; }
 .months { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 16px -10px; }
@@ -146,9 +149,12 @@ td { position: relative; height: 84px; padding: 6px; border: 1px solid var(--lin
 .legend i { display: inline-block; width: 20px; height: 14px; margin: 0 6px 0 0; padding: 0; border-radius: 4px; vertical-align: -2px; }
 .legend .time { border: 1px solid var(--line); background: var(--sun-soft); }
 
-.todo { display: grid; gap: 16px; }
-.todo .card { padding: 16px 8px 8px; }
-.todo h2 { padding: 0 12px 8px; font-size: 14px; line-height: 20px; color: var(--second); }
+.soon, .later { display: grid; gap: 16px; }
+.soon { grid-area: soon; }
+.later { grid-area: later; }
+.later ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+.soon .card, .later .card { padding: 16px 8px 8px; }
+.soon h2, .later h2 { padding: 0 12px 8px; font-size: 14px; line-height: 20px; color: var(--second); }
 .row { position: relative; display: grid; grid-template-columns: 48px 1fr auto; column-gap: 12px; padding: 10px 12px; border-radius: 10px; text-decoration: none; transition: background-color 160ms var(--ease); }
 .row:hover { background: var(--raised); }
 .tile { grid-row: 1 / span 3; align-self: start; display: grid; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--card); text-align: center; font-variant-numeric: tabular-nums; }
@@ -232,7 +238,8 @@ progress::-moz-progress-bar { background: var(--sun); }
 
 @media (max-width: 1179px) {
   :root { --edge: 24px; }
-  .home main, .result main { grid-template-columns: 1fr; }
+  .home main, .home .crowded, .home .alone { grid-template: "soon" "calendar" "later" / minmax(0, 1fr); }
+  .result main { grid-template-columns: 1fr; }
   #beam { display: none; }
 }
 @media (max-width: 759px) {
@@ -243,7 +250,6 @@ progress::-moz-progress-bar { background: var(--sun); }
   .readout { width: auto; padding: 20px 20px 112px; }
   #beacons a span { display: none; }
   .home main { gap: 16px; margin-top: 16px; }
-  .todo { order: -1; }
   .card { padding: 16px 12px; }
   .calendar header { flex-wrap: wrap; }
   /* The list has the names. Here, a mark in the day is enough. */
