@@ -17,12 +17,9 @@ fn day(d: Date) -> Option<NaiveDate> {
 }
 
 /// The deadline of a result, if it belongs in the calendar file. Questions have no
-/// safe date, and "if you give notice today" isn't a deadline.
+/// safe date, and some contracts have no last day.
 pub fn deadline(o: &Outcome, today: Date) -> Option<Date> {
-    if o.status == Status::Answer || o.action == Action::EndsIfNoticeToday {
-        return None;
-    }
-    o.date.filter(|d| *d >= today)
+    o.last_day().filter(|d| *d >= today)
 }
 
 pub fn ics(outcomes: &[Outcome], today: Date) -> String {
@@ -54,21 +51,26 @@ pub fn ics(outcomes: &[Outcome], today: Date) -> String {
             ""
         };
         let uid = slug(&format!("{} {} {}", o.file, o.id, o.action.label()));
-        let mut text = headline(o);
+        let what = if o.action == Action::EndsIfNoticeToday {
+            format!("give notice by {}", show(date))
+        } else {
+            headline(o)
+        };
+        let mut text = what.clone();
         for n in &o.notes {
             text += &format!("\n{n}");
         }
         add(
             uid.clone(),
-            format!("{check}{}: {}", o.full_title(), headline(o)),
+            format!("{check}{}: {what}", o.full_title()),
             &text,
             date,
         );
         for (i, r) in o.reminders.iter().filter(|r| r.on != date).enumerate() {
             let title = if r.act_now {
-                format!("{check}Act now: {}, {}", o.full_title(), headline(o))
+                format!("{check}Act now: {}, {what}", o.full_title())
             } else {
-                format!("{check}Reminder: {}, {}", o.full_title(), headline(o))
+                format!("{check}Reminder: {}, {what}", o.full_title())
             };
             add(
                 format!("{uid}-reminder-{}", i + 1),

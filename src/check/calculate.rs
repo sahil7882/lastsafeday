@@ -531,12 +531,8 @@ impl Calculator<'_> {
         let evidence = evidence.collect();
         let title = clean_title(doc);
         let passport = doc.kind == Kind::Id && title.to_lowercase().contains("passport");
-        let reminders = match (d.status, d.action, d.date) {
-            (Status::Answer, ..) | (_, Action::EndsIfNoticeToday, _) | (.., None) => vec![],
-            (.., Some(date)) => reminders(date, self.today, passport),
-        };
         let party = doc.other_party.as_deref().map(str::trim);
-        Outcome {
+        let mut o = Outcome {
             id: hide(&self.g.id),
             file: doc.file.clone(),
             title,
@@ -558,8 +554,12 @@ impl Calculator<'_> {
                 about: q.about,
             }),
             evidence,
-            reminders,
+            reminders: vec![],
+        };
+        if let Some(day) = o.last_day() {
+            o.reminders = reminders(day, self.today, passport);
         }
+        o
     }
 
     /// Values that other obligations in the same documents account for.

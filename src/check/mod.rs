@@ -156,6 +156,16 @@ fn name_parts(out: &mut [Outcome]) {
 }
 
 impl Outcome {
+    /// The last day to act. That isn't always the date of the result: a contract
+    /// that you can leave with notice ends later, or has no last day at all.
+    pub fn last_day(&self) -> Option<Date> {
+        match self.action {
+            _ if self.status == Status::Answer => None,
+            Action::EndsIfNoticeToday => self.notice_by,
+            _ => self.date,
+        }
+    }
+
     pub fn full_title(&self) -> String {
         match &self.part {
             Some(part) => format!("{} ({part})", self.title),

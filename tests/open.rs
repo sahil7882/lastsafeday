@@ -373,6 +373,15 @@ fn the_time_left_is_the_time_to_act() {
         "{page}"
     );
     assert_eq!(page.matches("data-days").count(), 1, "{page}");
+    // So it isn't in the calendar file, and the page says so.
+    let file = open.get("files/calendar").1;
+    assert!(
+        file.contains("Storage") && !file.contains("Parking"),
+        "{file}"
+    );
+    let page = open.get("").1;
+    let line = card(&page).lines().find(|l| l.contains("Parking")).unwrap();
+    assert!(line.contains("no last day to give notice"), "{line}");
 }
 
 const PHONE: &str = "Contract start date: 03/04/2026\nMinimum period: 24 months\n\
@@ -843,13 +852,20 @@ fn the_calendar_file_can_be_downloaded() {
         card.contains(&format!("{} deadlines", events - reminders)),
         "{card}"
     );
+    // As on the page, a contract without a fixed end has its last day to give notice.
+    let plain = file.replace("\r\n ", "");
+    for line in [
+        "SUMMARY:Storage unit: give notice by 31 Dec 2026",
+        "SUMMARY:Act now: Storage unit\\, give notice by 31 Dec 2026",
+        "SUMMARY:Reminder: Storage unit\\, give notice by 31 Dec 2026",
+        "DTSTART;VALUE=DATE:20261231",
+    ] {
+        assert!(plain.contains(line), "{line}: {plain}");
+    }
     // Whatever isn't in it is named, with the reason.
     for (title, why) in [
         ("Phone contract", "needs your answer"),
-        (
-            "Storage unit",
-            "no fixed last day. The next one is Thu 31 Dec 2026",
-        ),
+        ("Car insurance", "needs your answer"),
     ] {
         assert!(!file.contains(title), "{file}");
         let line = card.lines().find(|l| l.contains(title)).unwrap();
