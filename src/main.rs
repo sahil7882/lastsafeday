@@ -125,12 +125,12 @@ fn main() -> Result<()> {
         } => {
             let today = now(today);
             anyhow::ensure!(folder.is_dir(), "{} isn't a folder", folder.display());
-            added::save(&folder, added::Added { title, date })?;
+            added::save(&folder, added::Added::new(&title, date)?)?;
             let facts = folder.join("facts.json");
             if facts.exists() {
                 return run_check(&facts, today);
             }
-            if folder.join("lastsafeday").join(".checked").exists() {
+            if folder::checked_path(&folder).exists() {
                 println!("Saved. The date will be in the report the next time you run a check.");
                 return Ok(());
             }
@@ -261,7 +261,7 @@ fn run_check(path: &Path, today: Date) -> Result<()> {
             println!("Not used: your answer for the {}.", output::plain(&what));
         }
     }
-    std::fs::write(folder.join("lastsafeday").join(".checked"), "")?;
+    std::fs::write(folder::checked_path(folder), "")?;
     Ok(())
 }
 

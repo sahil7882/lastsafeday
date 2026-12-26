@@ -100,6 +100,8 @@ the document with the sentences marked. The button at the top changes between li
 Under **Files for you**, download the calendar file and the draft letters. The page names every result that isn't in the
 calendar file, and says why.
 
+**Add a reminder** is for things without a document, such as a passport. You can change or remove it later.
+
 **Read documents** starts the model on your computer, as `scan` does, and shows how far it is. The results are
 replaced only when every document is read.
 

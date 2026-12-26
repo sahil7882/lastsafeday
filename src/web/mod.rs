@@ -5,6 +5,7 @@
 //! documents through it. So it listens only on this computer, every address
 //! contains a new secret, and requests under another host name are refused.
 
+mod by_hand;
 mod calendar;
 mod document;
 mod files;
@@ -40,6 +41,7 @@ const ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 3
 const GROTESK: &[u8] = include_bytes!("fonts/martian-grotesk.woff2");
 const SCRIPT: &str = include_str!("script.js");
 const READING: &str = include_str!("reading.js");
+const POPUP: &str = include_str!("popup.js");
 const THEME: &str = include_str!("theme.js");
 const POLICY: &str = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; \
 base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -121,6 +123,8 @@ fn routes(secret: &str, app: Arc<App>) -> Router {
         .route("/result/{key}/answer", post(answer).get(back))
         .route("/result/{key}/remove", post(remove).get(back))
         .route("/photo/{key}/{number}", get(photo))
+        .route("/add", get(by_hand::show).post(by_hand::add))
+        .route("/remove", post(by_hand::remove))
         .route("/files/calendar", get(files::get_calendar))
         .route("/files/letter/{key}", get(files::get_letter))
         .route("/read", get(read))
@@ -129,6 +133,7 @@ fn routes(secret: &str, app: Arc<App>) -> Router {
         .route("/read/stop", post(read_stop))
         .route("/theme.js", get(|| asset("text/javascript", THEME)))
         .route("/reading.js", get(|| asset("text/javascript", READING)))
+        .route("/popup.js", get(|| asset("text/javascript", POPUP)))
         .route("/theme", post(set_theme))
         .route("/style.css", get(|| asset("text/css", STYLE)))
         .route("/icon.svg", get(|| asset("image/svg+xml", ICON)))
@@ -311,7 +316,13 @@ impl App {
         // A file can have the same size and time as before.
         *self.last.lock().unwrap_or_else(PoisonError::into_inner) = None;
         let r = self.results()?;
-        output::write_all(&r.folder, &r.outcomes, r.today)?;
+        let checked = folder::checked_path(&r.folder);
+        if r.facts.is_some() || !checked.exists() {
+            output::write_all(&r.folder, &r.outcomes, r.today)?;
+        }
+        if r.facts.is_some() {
+            std::fs::write(checked, "")?;
+        }
         Ok(r)
     }
 

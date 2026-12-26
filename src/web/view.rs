@@ -1,5 +1,6 @@
 //! Turns the results into pages. Askama escapes everything from a document.
 
+use super::by_hand::{self, Entry};
 use super::calendar::{self, Calendar};
 use super::document::{self, Shown};
 use super::files::{self, Files, Letter};
@@ -109,6 +110,8 @@ struct ResultPage {
     notes: Vec<String>,
     reminders: Vec<String>,
     letter: Option<Letter>,
+    /// The fields to change it, if the user added this date.
+    entry: Option<Entry>,
     /// Whether the program found every fact in the document.
     confirmed: bool,
     facts: Vec<Fact>,
@@ -141,7 +144,7 @@ fn class(s: Status) -> &'static str {
     }
 }
 
-fn top(app: &App, look: Chosen, r: &Results, root: &'static str) -> Top {
+pub fn top(app: &App, look: Chosen, r: &Results, root: &'static str) -> Top {
     Top {
         root,
         theme: look.name(),
@@ -218,7 +221,11 @@ pub fn result(
     };
     // What a question is about comes first, and then the order of the calculation.
     let main = document::main_fact(o);
-    let mut order: Vec<usize> = (0..o.evidence.len()).collect();
+    let mut order: Vec<usize> = match o.action {
+        // Nothing but what the user typed.
+        Action::Due => vec![],
+        _ => (0..o.evidence.len()).collect(),
+    };
     order.sort_by_key(|n| *n != main);
     let facts = order
         .into_iter()
@@ -253,9 +260,12 @@ pub fn result(
         groups: groups(r, sorted, Some(i)),
         earlier: neighbour(at.checked_sub(1)),
         later: neighbour(Some(at + 1)),
-        status: word(o.status),
+        status: match o.action {
+            Action::Due => "Added by you",
+            _ => word(o.status),
+        },
         meaning: match o.status {
-            Status::Ready if o.action == Action::Due => "You added this date yourself.",
+            _ if o.action == Action::Due => "There is no document to check this date against.",
             Status::Ready => "The document's own words confirm this date.",
             Status::Check => "Compare this date with the original before you rely on it.",
             Status::Answer => "The document doesn't settle this. Only you can.",
@@ -275,6 +285,7 @@ pub fn result(
             .map(|x| if x.act_now { "now".into() } else { show(x.on) })
             .collect(),
         letter: files::letter(r, i),
+        entry: by_hand::change(o, r.today),
         confirmed: o.evidence.iter().all(|e| e.confirmed),
         facts,
         documents,
@@ -401,6 +412,7 @@ pub fn answer(o: &Outcome) -> (String, Option<Date>) {
         (_, day @ Some(_), _) if o.action == Action::EndsIfNoticeToday => {
             ("Give notice by".into(), day)
         }
+        (_, day @ Some(_), _) if o.action == Action::Due => ("Last day".into(), day),
         (_, day @ Some(_), _) => (capital(o.action.label()), day),
         (_, None, _) if o.date.is_some() => ("If you give notice today, it ends".into(), o.date),
         _ => ("No date found".into(), None),

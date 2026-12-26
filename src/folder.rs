@@ -26,6 +26,12 @@ pub fn load_facts(path: &Path) -> Result<(FactsFile, bool)> {
     Ok((facts, changed))
 }
 
+/// Marks that the report has results from documents. Then it isn't replaced by one
+/// without them if the facts are gone.
+pub fn checked_path(folder: &Path) -> PathBuf {
+    folder.join("lastsafeday").join(".checked")
+}
+
 pub fn save_facts(path: &Path, facts: &FactsFile) -> Result<()> {
     std::fs::write(path, serde_json::to_string_pretty(facts)?)
         .with_context(|| format!("can't write {}", path.display()))

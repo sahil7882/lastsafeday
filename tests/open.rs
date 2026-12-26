@@ -184,6 +184,7 @@ fn a_result_is_shown_with_its_sentence_marked() {
         "style.css",
         "script.js",
         "theme.js",
+        "popup.js",
         "icon.svg",
         "grotesk.woff2",
     ] {
@@ -919,4 +920,106 @@ fn an_answered_contract_is_in_the_calendar_but_has_no_letter() {
     assert!(card(&page).contains("files/calendar"), "{page}");
     assert!(!card(&page).contains("files/letter"), "{page}");
     assert!(open.get("files/calendar").1.contains("Check: "));
+}
+
+#[test]
+fn a_date_is_added_changed_and_removed() {
+    let (files, facts) = contract();
+    let open = Open::new(&files, Some(facts));
+    let own = format!("http://{}", open.host);
+    let read = |name: &str| {
+        std::fs::read_to_string(open.folder.join("lastsafeday").join(name)).unwrap_or_default()
+    };
+    assert!(
+        open.get("")
+            .1
+            .contains("href=\"add\" data-popup>Add a reminder<")
+    );
+    let page = open.get("add").1;
+    assert!(
+        page.contains("name=\"title\"") && page.contains("min=\"2026-12-10\""),
+        "{page}"
+    );
+    let (path, page) = open.answer("add", "title=++Dad%27s+passport+&date=2031-05-02");
+    assert!(
+        page.contains("Dad&#39;s passport") && page.contains("Fri 2 May 2031"),
+        "{page}"
+    );
+    // No document says so, and the page doesn't claim it.
+    assert!(page.contains("Added by you"), "{page}");
+    assert!(!page.contains("What the document says"), "{page}");
+    assert_eq!(open.results().len(), 2);
+    assert!(read("deadlines.ics").contains("20310502"));
+    assert!(read("report.html").contains("2 May 2031") && read("report.html").contains("Gym"));
+
+    let (_, page) = open.answer("add", "old=Dad%27s+passport&title=Dad&date=2031-06-02");
+    assert!(page.contains("Mon 2 Jun 2031"), "{page}");
+    assert_eq!(open.get(&path).0, 404);
+    assert_eq!(open.results().len(), 2);
+
+    let (code, _) = open.post("remove", "title=Dad", &own);
+    assert_eq!(code, 303);
+    assert_eq!(open.results().len(), 1);
+    assert!(!read("deadlines.ics").contains("2031"));
+    assert!(read("report.html").contains("Gym"));
+}
+
+#[test]
+fn a_date_that_cannot_be_right_is_not_saved() {
+    let open = Open::new(&[], None);
+    let own = format!("http://{}", open.host);
+    assert!(open.get("").1.contains("href=\"add\""));
+    open.answer("add", "title=Passport&date=2031-05-02");
+    for (body, why) in [
+        ("title=+&date=2031-05-02", "Type a name"),
+        ("title=Visa&date=", "Choose a date"),
+        ("title=Visa&date=2031-02-30", "Choose a date"),
+        ("title=Visa&date=2026-12-09", "has passed"),
+        ("title=Visa&date=0031-05-02", "has passed"),
+        ("title=Visa&date=9031-05-02", "too far away"),
+        // Another person's passport must not replace the first one.
+        ("title=passport&date=2028-01-01", "already have a reminder"),
+        ("title=Visa+533380006&date=2031-05-02", "long number"),
+    ] {
+        let (code, page) = open.post("add", body, &own);
+        assert_eq!(code, 422, "{body}");
+        assert!(page.contains(why), "{body}: {page}");
+    }
+    // What was typed is still there.
+    let page = open
+        .post("add", "title=%22%3E%3Cb%3E&date=2026-12-09", &own)
+        .1;
+    assert!(
+        page.contains("value=\"&#34;&#62;&#60;b&#62;\"") && page.contains("value=\"2026-12-09\""),
+        "{page}"
+    );
+    // Renaming can't replace another one, either.
+    open.answer("add", "title=Visa&date=2028-01-01");
+    let (code, _) = open.post("add", "old=Visa&title=Passport&date=2028-01-01", &own);
+    assert_eq!(code, 422);
+    for path in ["add", "remove"] {
+        let (code, _) = open.post(path, "title=Visa&date=2030-01-01", "https://evil.example");
+        assert_eq!(code, 404);
+    }
+    let page = open.get("").1;
+    assert_eq!(open.results().len(), 2);
+    assert!(
+        page.contains("2 May 2031") && page.contains("1 Jan 2028"),
+        "{page}"
+    );
+}
+
+#[test]
+fn adding_a_date_never_wipes_the_report() {
+    let (files, facts) = contract();
+    let open = Open::new(&files, Some(facts));
+    let report =
+        || std::fs::read_to_string(open.folder.join("lastsafeday/report.html")).unwrap_or_default();
+    open.answer("add", "title=Visa&date=2028-01-01");
+    assert!(report().contains("Gym"));
+    // Without the facts, only the dates added by hand are known.
+    std::fs::remove_file(open.folder.join("facts.json")).unwrap();
+    let (_, page) = open.answer("add", "title=Passport&date=2031-05-02");
+    assert!(page.contains("Passport"), "{page}");
+    assert!(report().contains("Gym"));
 }
