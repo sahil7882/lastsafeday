@@ -7,7 +7,7 @@ use crate::ai::{Reader, Reading};
 use crate::facts::{Document, FactsFile, Kind, Unclear};
 use crate::read::{self, Content};
 use crate::redact;
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use std::path::Path;
 
 const TYPES: &[&str] = &[
@@ -68,12 +68,17 @@ pub fn scan(
     for (i, file) in files.iter().enumerate() {
         progress(i + 1, file);
         let mut source = read::read(folder, file);
-        let mut problem = None;
-        if matches!(source.content, Content::Photo) {
-            match copy_photo(&folder.join(file), ai) {
-                Ok(text) => source.content = Content::Text(vec![text]),
-                Err(e) => problem = Some(format!("the photo couldn't be read: {e}")),
-            }
+        let path = folder.join(file);
+        let copied = match source.content {
+            Content::Photo => Some(copy_photo(&path, ai)),
+            Content::Scan => Some(copy_pages(&path, ai)),
+            _ => None,
+        };
+        if let Some(copied) = copied {
+            source.content = match copied {
+                Ok(pages) => Content::Text(pages),
+                Err(e) => Content::Unreadable(format!("the text couldn't be copied from it: {e}")),
+            };
         }
         let text = read::printable(file, &source);
         let reading = match source.content.clone() {
@@ -84,9 +89,8 @@ pub fn scan(
                     r
                 })
                 .map_err(|e| format!("the AI couldn't read it: {e}")),
-            Content::Photo => Err(problem.unwrap_or_default()),
-            Content::Scan => Err("it is a scan without text, which scan can't read yet".into()),
             Content::Unreadable(why) => Err(why),
+            Content::Photo | Content::Scan => Err("it has no text".into()),
         };
         let changes = reading.as_ref().is_ok_and(|r| r.changes_another);
         letters.push(letters::Signs::new(&text, changes));
@@ -98,17 +102,35 @@ pub fn scan(
     facts
 }
 
-/// The copy is only used to report facts. `check` looks at the photo again, so
+/// The copy is only used to report facts. `check` looks at the file again, so
 /// nothing in it is ever confirmed.
-fn copy_photo(path: &Path, ai: &dyn Reader) -> Result<String> {
+fn copy_photo(path: &Path, ai: &dyn Reader) -> Result<Vec<String>> {
     let heic = path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("heic"));
     ensure!(!heic, "scan can't open HEIC photos. Save it as JPEG");
     let photo = std::fs::read(path)?;
-    let text = ai.copy(&photo)?;
-    ensure!(!text.trim().is_empty(), "no text was found in it");
-    Ok(text)
+    copy(vec![vec![photo]], ai)
+}
+
+/// All pages or none: a page that is left out could have the date that matters.
+fn copy_pages(path: &Path, ai: &dyn Reader) -> Result<Vec<String>> {
+    copy(read::scanned_pages(path).map_err(|why| anyhow!(why))?, ai)
+}
+
+fn copy(pages: Vec<Vec<Vec<u8>>>, ai: &dyn Reader) -> Result<Vec<String>> {
+    let pages = pages
+        .iter()
+        .map(|images| {
+            let texts: Result<Vec<String>> = images.iter().map(|i| ai.copy(i)).collect();
+            Ok(texts?.join("\n"))
+        })
+        .collect::<Result<Vec<String>>>()?;
+    ensure!(
+        pages.iter().any(|p| !p.trim().is_empty()),
+        "no text was found in it"
+    );
+    Ok(pages)
 }
 
 fn document(file: &str, r: Reading) -> Document {

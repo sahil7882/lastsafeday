@@ -4,8 +4,8 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
 
 ## Unreleased
 
-- **`scan` reads photos** such as JPEG and PNG, if the model can. The result is CHECK or ANSWER, never READY. HEIC photos
-  and scanned PDFs can't be read yet.
+- **`scan` reads scanned PDFs, and photos** such as JPEG and PNG, if the model can. The result is CHECK or ANSWER, never
+  READY. HEIC photos have to be saved as JPEG first.
 - A date in a photo that can be read two ways, such as 03/04/2026, is now asked about, also with the plugin.
 
 ## 0.1.1

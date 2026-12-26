@@ -267,6 +267,92 @@ fn a_date_in_a_photo_that_can_be_read_two_ways_is_asked_about() {
     );
 }
 
+/// A PDF with one grey picture on each page, or nothing on a page with size 0.
+fn scanned_pdf(widths: &[usize]) -> Vec<u8> {
+    let mut objects = vec![b"<</Type/Catalog/Pages 2 0 R>>".to_vec(), vec![]];
+    let mut pages = String::new();
+    for w in widths {
+        let n = objects.len();
+        let (mut image, mut content) = (Vec::new(), "");
+        if *w > 0 {
+            image = vec![200; w * 400];
+            content = "q 595 0 0 842 0 0 cm /I Do Q";
+        }
+        let mut object = format!("<</Type/XObject/Subtype/Image/Width {w}/Height 400/ColorSpace/DeviceGray/BitsPerComponent 8/Length {}>>stream\n", image.len()).into_bytes();
+        object.extend(image);
+        object.extend(b"\nendstream");
+        objects.push(object);
+        objects.push(
+            format!("<</Length {}>>stream\n{content}\nendstream", content.len()).into_bytes(),
+        );
+        objects.push(format!("<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</I {} 0 R>>>>/Contents {} 0 R>>", n + 1, n + 2).into_bytes());
+        pages += &format!("{} 0 R ", n + 3);
+    }
+    objects[1] = format!("<</Type/Pages/Count {}/Kids[{pages}]>>", widths.len()).into_bytes();
+    let mut pdf = b"%PDF-1.4\n".to_vec();
+    let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    for (i, o) in objects.iter().enumerate() {
+        table += &format!("{:010} 00000 n \n", pdf.len());
+        pdf.extend(format!("{} 0 obj\n", i + 1).into_bytes());
+        pdf.extend(o);
+        pdf.extend(b"\nendobj\n");
+    }
+    let start = pdf.len();
+    table += &format!(
+        "trailer<</Size {}/Root 1 0 R>>\nstartxref\n{start}\n%%EOF",
+        objects.len() + 1
+    );
+    pdf.extend(table.into_bytes());
+    pdf
+}
+
+#[test]
+fn every_page_of_a_scanned_pdf_is_copied() {
+    let f = Folder::new("scanned");
+    std::fs::write(f.0.join("gym.pdf"), scanned_pdf(&[400, 0, 500])).unwrap();
+    let (port, requests) = ollama(vec![
+        ("Copy all the text", says("stop", GYM)),
+        ("GYM", gym()),
+    ]);
+    let (ok, text) = f.scan(port, &[]);
+    assert!(ok && !text.contains("READY"), "{text}");
+    assert!(
+        text.contains("CHECK") && text.contains("cancel by 30 Dec 2026"),
+        "{text}"
+    );
+    assert!(text.contains("Read from a scan"), "{text}");
+    let sent = requests.lock().unwrap();
+    assert_eq!(sent.len(), 3, "two pages with a picture, then the facts");
+    let image = |i: usize| sent[i]["messages"].to_string();
+    assert!(image(0).contains("iVBORw0KGgo"), "a PNG file");
+    assert_ne!(image(0), image(1));
+    assert!(image(2).contains("gym.pdf, page 3"), "{}", image(2));
+}
+
+#[test]
+fn a_scanned_pdf_is_never_read_in_part() {
+    for (name, pages, why) in [
+        // The picture on page 2 is too small to be a page.
+        (
+            "scanned-small",
+            vec![400, 20],
+            "page 2: it isn't one picture",
+        ),
+        ("scanned-long", vec![0; 31], "more than 30 pages"),
+        ("scanned-empty", vec![0], "no text was found in it"),
+    ] {
+        let f = Folder::new(name);
+        std::fs::write(f.0.join("a.pdf"), scanned_pdf(&pages)).unwrap();
+        let (port, requests) = ollama(vec![]);
+        let (ok, text) = f.scan(port, &[]);
+        assert!(
+            ok && text.contains("ANSWER") && text.contains(why),
+            "{text}"
+        );
+        assert!(requests.lock().unwrap().is_empty());
+    }
+}
+
 #[test]
 fn a_photo_without_text_is_reported() {
     let f = Folder::new("photo-empty");
