@@ -24,10 +24,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 const STYLE: &str = include_str!("style.css");
-/// A line of text under a marker.
-const ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="2" y="9" width="28" height="14" rx="2" fill="#ffd94a"/><path d="M6 16h20" stroke="#171717" stroke-width="3"/></svg>"##;
+/// The horizon with the last light.
+const ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#08080a"/><path d="M3 22Q16 13 29 20" fill="none" stroke="#5a5650" stroke-width="2"/><path d="M3 22Q12 16 19 16.8" fill="none" stroke="#ffb84d" stroke-width="3"/><circle cx="19" cy="16.8" r="4" fill="#fff0d0"/></svg>"##;
+// Under the SIL Open Font License, see fonts/OFL.txt.
+const GROTESK: &[u8] = include_bytes!("fonts/martian-grotesk.woff2");
 const SCRIPT: &str = include_str!("script.js");
-const POLICY: &str = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; \
+const POLICY: &str = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; \
 base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 struct App {
@@ -91,6 +93,7 @@ fn routes(secret: &str, app: Arc<App>) -> Router {
         .route("/photo/{key}/{number}", get(photo))
         .route("/style.css", get(|| asset("text/css", STYLE)))
         .route("/icon.svg", get(|| asset("image/svg+xml", ICON)))
+        .route("/grotesk.woff2", get(|| font(GROTESK)))
         .route("/script.js", get(|| asset("text/javascript", SCRIPT)));
     Router::new()
         .nest(&format!("/{secret}/"), pages)
@@ -125,6 +128,10 @@ async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) -> Res
 
 async fn asset(kind: &'static str, text: &'static str) -> impl IntoResponse {
     ([(header::CONTENT_TYPE, kind)], text)
+}
+
+async fn font(bytes: &'static [u8]) -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "font/woff2")], bytes)
 }
 
 async fn home(State(app): State<Arc<App>>) -> Response {

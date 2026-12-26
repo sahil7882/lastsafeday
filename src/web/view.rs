@@ -4,10 +4,10 @@ use super::Results;
 use super::document::{self, Shown};
 use crate::check::{Action, Outcome, Status};
 use crate::dates::show;
-use crate::output::report::days_left;
 use crate::output::{place, status_word};
 use anyhow::Result;
 use askama::Template;
+use jiff::civil::Date;
 
 struct Row {
     key: String,
@@ -15,6 +15,8 @@ struct Row {
     /// "cancel by", or the question.
     label: String,
     date: String,
+    /// From today, for the place on the horizon. None for a question.
+    days: Option<i64>,
     status: &'static str,
     selected: bool,
 }
@@ -32,11 +34,15 @@ struct Detail {
     meaning: &'static str,
     label: String,
     date: String,
-    days: String,
+    /// How far away the date is, such as "7" and "days left".
+    count: String,
+    unit: &'static str,
     options: Vec<String>,
     command: Option<String>,
     notes: Vec<String>,
     reminders: Vec<String>,
+    /// Whether the program found every fact in the document.
+    confirmed: bool,
     facts: Vec<Fact>,
     documents: Vec<Shown>,
 }
@@ -87,6 +93,7 @@ pub fn page(r: &Results, key: Option<&str>) -> Result<String> {
             title: o.full_title(),
             label,
             date,
+            days: days(o, r.today),
             status: status_word(o.status),
             selected: selected == Some(i),
         }
@@ -148,6 +155,16 @@ fn answer(o: &Outcome) -> (String, String) {
     }
 }
 
+fn days(o: &Outcome, today: Date) -> Option<i64> {
+    let date = o.date.filter(|_| o.status != Status::Answer)?;
+    Some(i64::from(today.until(date).ok()?.get_days()))
+}
+
+/// "Wed 30 Dec 2026": people plan by the day of the week.
+fn weekday(d: Date) -> String {
+    format!("{} {}", d.strftime("%a"), show(d))
+}
+
 fn capital(s: &str) -> String {
     let mut chars = s.chars();
     let first: String = chars
@@ -168,16 +185,26 @@ fn detail(r: &Results, i: usize) -> Detail {
             .flat_map(|p| &p.parts);
         parts.into_iter().any(|p| p.quotes.contains(&n))
     };
-    let facts = o.evidence.iter().enumerate().map(|(n, e)| Fact {
-        label: e.label,
-        value: e.value.clone(),
-        quote: e.quote.clone(),
-        place: place(&e.file, e.page),
-        confirmed: e.confirmed,
-        mark: marked(n).then_some(n),
-    });
+    // What a question is about comes first, and then the order of the calculation.
+    let main = document::main_fact(o);
+    let mut order: Vec<usize> = (0..o.evidence.len()).collect();
+    order.sort_by_key(|n| *n != main);
+    let facts = order
+        .into_iter()
+        .map(|n| (n, &o.evidence[n]))
+        .map(|(n, e)| Fact {
+            label: e.label,
+            value: e.value.clone(),
+            quote: e.quote.clone(),
+            place: place(&e.file, e.page),
+            confirmed: e.confirmed,
+            mark: marked(n).then_some(n),
+        });
     let facts = facts.collect();
-    let (label, date) = answer(o);
+    let (label, mut date) = answer(o);
+    if let Some(d) = o.date.filter(|_| !date.is_empty()) {
+        date = weekday(d);
+    }
     Detail {
         key: r.key(i),
         title: o.full_title(),
@@ -191,7 +218,13 @@ fn detail(r: &Results, i: usize) -> Detail {
         },
         label,
         date,
-        days: days_left(o, r.today),
+        count: days(o, r.today).map_or_else(String::new, |d| d.abs().to_string()),
+        unit: match days(o, r.today) {
+            Some(1) => "day left",
+            Some(-1) => "day ago",
+            Some(d) if d < 0 => "days ago",
+            _ => "days left",
+        },
         options: o
             .question
             .as_ref()
@@ -209,6 +242,7 @@ fn detail(r: &Results, i: usize) -> Detail {
                 }
             })
             .collect(),
+        confirmed: o.evidence.iter().all(|e| e.confirmed),
         facts,
         documents,
     }

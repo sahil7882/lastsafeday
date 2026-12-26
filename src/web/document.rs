@@ -117,7 +117,7 @@ fn one(r: &Results, o: &Outcome, d: &Document, private: bool, number: usize) -> 
 
 /// The fact to look at first: the one a question is about, or else the one that
 /// decides the date.
-fn main_fact(o: &Outcome) -> usize {
+pub fn main_fact(o: &Outcome) -> usize {
     let asked = o.question.as_ref().and_then(|q| match q.about {
         About::Fact(t) => o.evidence.iter().position(|e| e.label == t.label()),
         _ => None,

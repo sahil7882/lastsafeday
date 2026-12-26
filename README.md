@@ -90,9 +90,10 @@ read HEIC photos. If it isn't clear which contract a letter changes, it asks.
 lastsafeday open ~/Documents/contracts
 ```
 
-![The page in the browser: a list of deadlines, the gym contract to cancel by 30 December 2026, and the contract with the sentence about 60 days' notice marked](docs/images/open.png)
+![The page in the browser: 7 days left to cancel the gym contract. A horizon is lit from today until that day, with the other deadlines behind it. A line leads from the notice period to the marked sentence in the contract](docs/images/open.png)
 
-Choose a deadline to see the document it comes from, with the sentence marked. The page only shows results, so read or
+The horizon is lit from today until the last safe day. Choose a deadline to see the document it comes from, with the
+sentence marked. A hollow number means that you should check the date. The page only shows results, so read or
 check the documents first. Only your computer can open it, and it closes when you press Ctrl+C. `open` isn't in a
 release yet: build it from source as shown under [Install](#install).
 

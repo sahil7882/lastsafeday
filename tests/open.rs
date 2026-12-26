@@ -120,7 +120,7 @@ fn a_result_is_shown_with_its_sentence_marked() {
     let marked = "Rules &#38; more\n<span id=\"q0\"></span><mark class=\"main\">The contract ends\non 31 May 2027</mark>. Pay on time.";
     assert!(page.contains(marked), "{page}");
     assert!(page.contains(&format!("{}#q0", results[0])), "{page}");
-    for asset in ["style.css", "script.js", "icon.svg"] {
+    for asset in ["style.css", "script.js", "icon.svg", "grotesk.woff2"] {
         assert_eq!(open.get(asset).0, 200, "{asset}");
     }
 }
