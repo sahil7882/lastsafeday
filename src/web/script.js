@@ -180,18 +180,18 @@ function beacons() {
   });
   // From right to left, a label stands above everything that begins under it.
   // So no line crosses a label. If there is no room, only the line is left.
-  const most = Math.max(1, Math.floor((edge(right * 0.6) - 96) / 44));
   // Labels on the left of their line come last, because lines rise under them.
   const order = [...all.filter((o) => !o.flip).reverse(), ...all.filter((o) => o.flip)];
   for (const b of order) {
     const under = all.filter((o) => o !== b && o.named && o.from < b.to + 16 && o.to + 16 > b.from);
-    b.lane = under.length ? Math.max(...under.map((o) => o.lane)) + 1 : 0;
-    b.named = b.lane < most || b.row === current;
-    b.lane = Math.min(b.lane, most);
+    let y = Math.min(edge(b.x) - 60, ...under.map((o) => o.y - 40));
+    b.named = !small() && (y >= 64 || b.row === current);
     if (!b.named) {
       b.e.querySelectorAll("span").forEach((l) => l.remove());
+      y = edge(b.x) - 24;
     }
-    const y = edge(b.x) - (b.named && !small() ? 60 + b.lane * 44 : 24);
+    y = Math.max(y, 56);
+    b.y = y;
     place(b.e, b.x, y);
     b.e.style.setProperty("--stem", `${edge(b.x) - y}px`);
     if (b.flip) b.e.querySelectorAll("span").forEach((l) => (l.style.transform = `translateX(-${b.w}px)`));
