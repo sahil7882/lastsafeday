@@ -97,6 +97,9 @@ time that is left. A dashed frame or a hollow number means that you should check
 the program needs your answer, and you can give it there. Choose a deadline to see the reasons for its date, next to
 the document with the sentences marked. The button at the top changes between light and dark.
 
+Under **Files for you**, download the calendar file and the draft letters. The page names every result that isn't in the
+calendar file, and says why.
+
 **Read documents** starts the model on your computer, as `scan` does, and shows how far it is. The results are
 replaced only when every document is read.
 

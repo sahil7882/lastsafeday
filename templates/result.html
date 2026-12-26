@@ -19,6 +19,7 @@
 <li><form method="post" action="{{ top.root }}result/{{ hero.key }}/remove"><input type="hidden" name="fact" value="{{ g.fact }}"><span>You answered: {{ g.label }} <b>{{ g.value }}</b></span><button aria-label="Change your answer: {{ g.label }}">Change</button></form></li>
 {% endfor %}</ul>
 {% endif %}
+{% if let Some(l) = letter %}<p class="letter"><a class="button" href="{{ top.root }}files/letter/{{ l.key }}" download="{{ l.name }}">Download a draft letter</a> <span>To give notice. Check it, fill in the [brackets] and send it yourself.</span></p>{% endif %}
 {% if !facts.is_empty() %}
 <h2 id="why">{% if confirmed %}What the document says{% else %}What was reported from the document{% endif %}</h2>
 <ol class="facts">

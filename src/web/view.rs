@@ -2,6 +2,7 @@
 
 use super::calendar::{self, Calendar};
 use super::document::{self, Shown};
+use super::files::{self, Files, Letter};
 use super::question::{self, Form, Given, Kind, Sent};
 use super::theme::Chosen;
 use super::{App, Results, reading};
@@ -89,6 +90,7 @@ struct Home {
     /// How the parts are arranged, so that no large gap is left.
     layout: &'static str,
     calendar: Calendar,
+    files: Files,
 }
 
 #[derive(Template)]
@@ -106,6 +108,7 @@ struct ResultPage {
     given: Vec<Given>,
     notes: Vec<String>,
     reminders: Vec<String>,
+    letter: Option<Letter>,
     /// Whether the program found every fact in the document.
     confirmed: bool,
     facts: Vec<Fact>,
@@ -176,6 +179,7 @@ pub fn home(app: &App, look: Chosen, r: &Results, month: Option<&str>) -> Result
         later,
         layout,
         calendar: calendar::build(r, month),
+        files: files::list(r),
     }
     .render()?)
 }
@@ -185,9 +189,11 @@ pub fn home(app: &App, look: Chosen, r: &Results, month: Option<&str>) -> Result
 fn layout(soon: usize, later: usize) -> &'static str {
     const CALENDAR: usize = 750;
     const ROW: usize = 78;
+    // The card with the files is always below.
+    const FILES: usize = 200;
     let tall = soon * ROW;
     let across = CALENDAR.abs_diff(tall);
-    let below = (CALENDAR + later * ROW / 2).abs_diff(tall);
+    let below = (CALENDAR + FILES + later * ROW / 2).abs_diff(tall);
     match soon {
         0 => "alone",
         _ if below < across => "crowded",
@@ -268,6 +274,7 @@ pub fn result(
             .iter()
             .map(|x| if x.act_now { "now".into() } else { show(x.on) })
             .collect(),
+        letter: files::letter(r, i),
         confirmed: o.evidence.iter().all(|e| e.confirmed),
         facts,
         documents,
