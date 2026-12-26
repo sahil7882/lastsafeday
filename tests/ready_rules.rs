@@ -1150,3 +1150,20 @@ fn what_the_notice_counts_back_to_must_be_about_notice() {
         }
     }
 }
+
+#[test]
+fn the_last_day_to_give_notice_has_reminders() {
+    let on = |today| -> Vec<_> {
+        let o = month_end(today, false);
+        o.reminders.iter().map(|r| (r.on, r.act_now)).collect()
+    };
+    // Give notice by 28 Jan 2027. The reminder 30 days before is already due.
+    let last_week = (date(2027, 1, 21), false);
+    assert_eq!(on(date(2027, 1, 2)), [(date(2027, 1, 2), true), last_week]);
+    assert_eq!(on(date(2027, 1, 22)), [(date(2027, 1, 22), true)]);
+    // In December, notice still fits for the end of January.
+    assert_eq!(on(date(2026, 12, 29)), [(date(2026, 12, 29), true)]);
+    // A question has no safe date.
+    let o = month_end(date(2027, 1, 20), true);
+    assert_eq!((o.status, o.reminders.len()), (Status::Answer, 0));
+}

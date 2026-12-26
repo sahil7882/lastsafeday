@@ -313,7 +313,7 @@ const LATER: usize = 3;
 fn sorted(r: &Results) -> [Vec<usize>; GROUPS.len()] {
     let mut all: [Vec<usize>; GROUPS.len()] = Default::default();
     for (i, o) in r.outcomes.iter().enumerate() {
-        let left = last_day(o).and_then(|d| days(d, r.today));
+        let left = o.last_day().and_then(|d| days(d, r.today));
         let group = match left {
             _ if o.status == Status::Answer => 0,
             None => 4,
@@ -325,7 +325,7 @@ fn sorted(r: &Results) -> [Vec<usize>; GROUPS.len()] {
         all[group].push(i);
     }
     for g in &mut all {
-        g.sort_by_key(|i| last_day(&r.outcomes[*i]));
+        g.sort_by_key(|i| r.outcomes[*i].last_day());
     }
     all
 }
@@ -344,7 +344,7 @@ fn row(r: &Results, i: usize, chosen: Option<usize>) -> Row {
     let o = &r.outcomes[i];
     let (label, date) = answer(o);
     let part = |format: &str| date.map_or_else(String::new, |d| d.strftime(format).to_string());
-    let left = last_day(o).and_then(|d| days(d, r.today));
+    let left = o.last_day().and_then(|d| days(d, r.today));
     Row {
         key: r.key(i),
         title: o.full_title(),
@@ -380,11 +380,11 @@ fn hero(r: &Results, i: usize, failed: Option<(&Sent, String)>) -> Hero {
         status: class(o.status),
         label,
         date: date.map(weekday).unwrap_or_default(),
-        lasting: last_day(o).is_none(),
+        lasting: o.last_day().is_none(),
         long: count.is_some_and(|d| d.abs() > 999),
         count: count.map_or_else(String::new, |d| d.abs().to_string()),
         unit: match count {
-            _ if last_day(o).is_none() => "days until it ends",
+            _ if o.last_day().is_none() => "days until it ends",
             Some(1) => "day left",
             Some(-1) => "day ago",
             Some(d) if d < 0 => "days ago",
@@ -394,19 +394,9 @@ fn hero(r: &Results, i: usize, failed: Option<(&Sent, String)>) -> Hero {
     }
 }
 
-/// The last day to act. That isn't always the date of the result: a contract
-/// that you can leave with notice ends later, or has no last day at all.
-pub fn last_day(o: &Outcome) -> Option<Date> {
-    match o.action {
-        _ if o.status == Status::Answer => None,
-        Action::EndsIfNoticeToday => o.notice_by,
-        _ => o.date,
-    }
-}
-
 /// What the result says, as a label and a date. A question has no date.
 pub fn answer(o: &Outcome) -> (String, Option<Date>) {
-    match (o.status, last_day(o), &o.question) {
+    match (o.status, o.last_day(), &o.question) {
         (Status::Answer, _, Some(q)) => (q.text.clone(), None),
         (_, day @ Some(_), _) if o.action == Action::EndsIfNoticeToday => {
             ("Give notice by".into(), day)

@@ -2,7 +2,7 @@
 //! this week, because past days are of no use. Months can be chosen.
 
 use super::Results;
-use super::view::{answer, days, last_day};
+use super::view::{answer, days};
 use crate::check::{Outcome, Status};
 use crate::dates::show;
 use jiff::ToSpan;
@@ -75,7 +75,7 @@ pub fn build(r: &Results, wanted: Option<&str>) -> Calendar {
         .outcomes
         .iter()
         .enumerate()
-        .filter_map(|(i, o)| Some((last_day(o)?, i)))
+        .filter_map(|(i, o)| Some((o.last_day()?, i)))
         .collect();
     let next = events.iter().map(|e| e.0).filter(|d| *d >= r.today).min();
     let month = wanted.and_then(parse);

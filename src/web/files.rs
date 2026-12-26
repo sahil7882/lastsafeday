@@ -8,7 +8,6 @@ use crate::output::{calendar, letters};
 use axum::extract::{Path, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
-use jiff::civil::Date;
 use std::sync::Arc;
 
 /// What the card on the start page says.
@@ -22,7 +21,7 @@ pub struct Files {
 /// A result that isn't in the calendar file.
 pub struct Missing {
     pub title: String,
-    pub why: String,
+    pub why: &'static str,
 }
 
 pub struct Letter {
@@ -46,23 +45,19 @@ pub fn list(r: &Results) -> Files {
             .into_iter()
             .map(|o| Missing {
                 title: o.full_title(),
-                why: why(o, r.today),
+                why: why(o),
             })
             .collect(),
         letters: all.into_iter().filter_map(|i| letter(r, i)).collect(),
     }
 }
 
-fn why(o: &Outcome, today: Date) -> String {
+fn why(o: &Outcome) -> &'static str {
     match o.action {
-        _ if o.status == Status::Answer => "needs your answer".into(),
-        Action::EndsIfNoticeToday => {
-            let next = o.notice_by.filter(|d| *d >= today);
-            let next = next.map(|d| format!(". The next one is {}", weekday(d)));
-            format!("has no fixed last day{}", next.unwrap_or_default())
-        }
-        _ if o.date.is_none() => "has no date".into(),
-        _ => "has passed".into(),
+        _ if o.status == Status::Answer => "needs your answer",
+        Action::EndsIfNoticeToday => "has no last day to give notice",
+        _ if o.date.is_none() => "has no date",
+        _ => "has passed",
     }
 }
 

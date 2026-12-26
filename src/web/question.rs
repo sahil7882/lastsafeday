@@ -195,7 +195,7 @@ fn consequence(r: &Results, o: &Outcome, new: Answer) -> (String, Option<i64>) {
         Some(x) => {
             let (label, date) = view::answer(x);
             let text = date.map_or(label.clone(), |d| format!("{label} {}", show(d)));
-            (text, view::last_day(x).and_then(|d| days(d, r.today)))
+            (text, x.last_day().and_then(|d| days(d, r.today)))
         }
         None => Default::default(),
     }
