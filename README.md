@@ -6,8 +6,7 @@
 Finds the last safe day to act in your paperwork: when to cancel a contract before it renews, when a warranty
 ends, when a passport expires. Every date comes with the sentence it was based on.
 
-> **Experimental.** Tested only on made-up English documents so far. Compare every date with the original
-> before you rely on it.
+**Language:** English documents for now. More languages are planned.
 
 ![Report with a gym contract to cancel by 30 December 2026, a laptop warranty, and a phone contract whose date needs an answer](docs/images/report.png)
 
@@ -208,7 +207,7 @@ Not in the calendar file: questions without an answer, dates that have passed, a
 ## Limits
 
 - It has been tested only on made-up documents.
-- Documents must be in English to be READY. Other languages are always CHECK.
+- Only English is supported for now. Dates from documents in other languages are never READY.
 - It isn't legal advice, and it doesn't know your local consumer law or public holidays.
 - It can be wrong. Before you rely on a date, read the quote next to it.
 
