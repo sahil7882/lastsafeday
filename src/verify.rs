@@ -30,6 +30,8 @@ pub struct Checked {
     pub problem: Option<String>,
     /// Pages that are pictures, from 0. The program can't look at them.
     scanned: Vec<usize>,
+    /// Pages whose text may not be what a person sees there.
+    unsure: Vec<usize>,
 }
 
 impl Checked {
@@ -64,24 +66,45 @@ impl Checked {
             language,
             problem,
             scanned: source.scanned,
+            unsure: source.unsure,
         }
     }
 
-    /// Something on such a page could change any date in the document.
-    pub fn missing_pages(&self, file: &str) -> Option<String> {
-        if self.scanned.is_empty() || self.problem.is_some() {
-            return None;
+    /// Notes about pages that the program can't rely on. Something on them could
+    /// change any date in the document.
+    pub fn page_notes(&self, file: &str) -> Vec<String> {
+        if self.problem.is_some() {
+            return vec![];
         }
-        let pages: Vec<String> = self.scanned.iter().map(|p| (p + 1).to_string()).collect();
-        let (word, verb) = if pages.len() == 1 {
-            ("Page", "is a picture")
-        } else {
-            ("Pages", "are pictures")
+        let name = |pages: &[usize]| {
+            let numbers: Vec<String> = pages.iter().map(|p| (p + 1).to_string()).collect();
+            let word = if pages.len() == 1 { "Page" } else { "Pages" };
+            format!("{word} {} of {file}", numbers.join(", "))
         };
-        Some(format!(
-            "{word} {} of {file} {verb}, so the program couldn't check the text there. Look at the original.",
-            pages.join(", ")
-        ))
+        let mut notes = Vec::new();
+        if !self.scanned.is_empty() {
+            let are = if self.scanned.len() == 1 {
+                "is a picture"
+            } else {
+                "are pictures"
+            };
+            notes.push(format!(
+                "{} {are}, so the program couldn't check the text there. Look at the original.",
+                name(&self.scanned)
+            ));
+        }
+        if !self.unsure.is_empty() {
+            let have = if self.unsure.len() == 1 {
+                "has"
+            } else {
+                "have"
+            };
+            notes.push(format!(
+                "{} {have} a large picture or invisible text, as scans often do. The text may have mistakes, so compare it with what you see.",
+                name(&self.unsure)
+            ));
+        }
+        notes
     }
 }
 

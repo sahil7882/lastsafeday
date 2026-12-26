@@ -2,6 +2,11 @@
 
 What changes for people who use lastsafeday. Before 1.0, a new middle number can change the facts format.
 
+## Unreleased
+
+- **Fixed a wrong READY date for scans with a text layer:** many scanners add the text they recognized as invisible text,
+  and it can have wrong digits. Results from such PDFs are now CHECK. So are PDFs with a picture that covers half a page.
+
 ## 0.1.1
 
 **Please update from 0.1.0, which can mark a wrong date READY.** Then check your documents again. Still experimental and

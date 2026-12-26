@@ -1,5 +1,6 @@
 //! Gets text out of PDF, Word and text files, and pictures out of scanned PDFs.
 
+use pdf_oxide::content::{Operator, parse_content_stream};
 use std::path::{Component, Path};
 
 const MAX_BYTES: u64 = 50 * 1024 * 1024;
@@ -31,6 +32,9 @@ pub struct Source {
     pub paged: bool,
     /// The pages of a PDF, from 0, that are pictures. Their text is missing in `content`.
     pub scanned: Vec<usize>,
+    /// The pages of a PDF, from 0, whose text may differ from what a person sees
+    /// there, such as the text that a scanner adds behind its picture.
+    pub unsure: Vec<usize>,
 }
 
 impl Source {
@@ -39,6 +43,7 @@ impl Source {
             content: Content::Unreadable(why.into()),
             paged: false,
             scanned: vec![],
+            unsure: vec![],
         }
     }
 }
@@ -106,14 +111,16 @@ pub fn read(folder: &Path, file: &str) -> Source {
         content,
         paged: false,
         scanned: vec![],
+        unsure: vec![],
     };
     match extension.as_str() {
         "pdf" => {
-            let mut scanned = vec![];
+            let (mut scanned, mut unsure) = (vec![], vec![]);
             Source {
-                content: guarded(|| pdf(&real, &mut scanned)),
+                content: guarded(|| pdf(&real, &mut scanned, &mut unsure)),
                 paged: true,
                 scanned,
+                unsure,
             }
         }
         "docx" => single(guarded(|| {
@@ -139,7 +146,7 @@ fn guarded(f: impl FnOnce() -> Result<Content, String>) -> Content {
         .unwrap_or_else(Content::Unreadable)
 }
 
-fn pdf(path: &Path, scanned: &mut Vec<usize>) -> Result<Content, String> {
+fn pdf(path: &Path, scanned: &mut Vec<usize>, unsure: &mut Vec<usize>) -> Result<Content, String> {
     let doc = pdf_oxide::PdfDocument::open(path).map_err(|e| e.to_string())?;
     let count = doc.page_count().map_err(|e| e.to_string())?;
     let pages = (0..count)
@@ -149,8 +156,14 @@ fn pdf(path: &Path, scanned: &mut Vec<usize>) -> Result<Content, String> {
         })
         .collect::<Result<Vec<_>, _>>()?;
     let letters = |p: &String| p.chars().filter(|c| c.is_alphanumeric()).count();
-    scanned
-        .extend((0..count).filter(|i| letters(&pages[*i]) < LITTLE_TEXT && is_picture(&doc, *i)));
+    for (i, page) in pages.iter().enumerate() {
+        let picture = is_picture(&doc, i);
+        if picture && letters(page) < LITTLE_TEXT {
+            scanned.push(i);
+        } else if picture || has_invisible_text(&doc, i) {
+            unsure.push(i);
+        }
+    }
     let mut others = (0..count).filter(|i| !scanned.contains(i));
     Ok(if others.any(|i| letters(&pages[i]) > 0) {
         Content::Text(pages)
@@ -175,6 +188,37 @@ fn is_picture(doc: &pdf_oxide::PdfDocument, page: usize) -> bool {
         .map(|i| i.bbox().map_or(all, |b| (b.width * b.height).abs()))
         .sum();
     !images.is_empty() && covered * 2.0 >= all
+}
+
+/// Scanners add what they recognized as invisible text. Nobody who looks at the
+/// page can see that a digit in it is wrong.
+fn has_invisible_text(doc: &pdf_oxide::PdfDocument, page: usize) -> bool {
+    const INVISIBLE: [u8; 2] = [3, 7];
+    let Ok(operators) = doc
+        .get_page_content_data(page)
+        .and_then(|data| parse_content_stream(&data))
+    else {
+        return true;
+    };
+    let mut mode = 0;
+    let mut saved = Vec::new();
+    for o in operators {
+        match o {
+            Operator::SaveState => saved.push(mode),
+            Operator::RestoreState => mode = saved.pop().unwrap_or(mode),
+            Operator::Tr { render } => mode = render,
+            Operator::Tj { .. }
+            | Operator::TJ { .. }
+            | Operator::Quote { .. }
+            | Operator::DoubleQuote { .. }
+                if INVISIBLE.contains(&mode) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The pictures on these pages of a PDF, as PNG files. An empty page has none.

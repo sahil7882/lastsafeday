@@ -642,3 +642,39 @@ fn a_scanned_page_among_text_pages_is_never_overlooked() {
         assert_eq!(read.contains(extra), picture, "{name}: {read}");
     }
 }
+
+#[test]
+fn text_that_a_scanner_added_is_never_ready() {
+    let more = "The club is open every day of the week. Please bring a towel, clean shoes and your member card. ".repeat(3);
+    let long = format!("{GYM} {more}");
+    // 3 Tr makes the text after it invisible.
+    let hidden = format!(") Tj 3 Tr ({long}");
+    let around = format!("{GYM}) Tj q 3 Tr (Hidden words) Tj Q ({more}");
+    let restored = format!(") Tj q 3 Tr Q ({long}");
+    for (name, page, status) in [
+        ("ocr", (400, 842, hidden.as_str()), "CHECK"),
+        ("ocr-visible", (400, 842, long.as_str()), "CHECK"),
+        ("hidden", (0, 0, hidden.as_str()), "CHECK"),
+        ("hidden-words", (0, 0, around.as_str()), "CHECK"),
+        ("text", (0, 0, long.as_str()), "READY"),
+        ("text-logo", (400, 60, long.as_str()), "READY"),
+        ("nothing-hidden", (0, 0, restored.as_str()), "READY"),
+    ] {
+        let f = Folder::new(name);
+        std::fs::write(f.0.join("gym.pdf"), pdf(&[page])).unwrap();
+        let (port, requests) = ollama(vec![("GYM", gym())]);
+        let (ok, text) = f.scan(port, &[]);
+        assert!(
+            ok && text.contains(&format!("{status}   My contract"))
+                && text.contains("cancel by 30 Dec 2026"),
+            "{name}: {text}"
+        );
+        let noted = text.contains("Page 1 of gym.pdf has a large picture or invisible text");
+        assert_eq!(noted, status == "CHECK", "{name}: {text}");
+        assert_eq!(
+            requests.lock().unwrap().len(),
+            1,
+            "{name}: the text is there already"
+        );
+    }
+}
