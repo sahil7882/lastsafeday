@@ -1112,3 +1112,35 @@ fn a_cancel_by_date_does_not_need_the_renewal() {
     assert_eq!(o.status, Status::Ready, "{o:?}");
     assert_eq!(o.date, Some(date(2026, 12, 30)));
 }
+
+#[test]
+fn what_the_notice_counts_back_to_must_be_about_notice() {
+    let notice = "You must give 30 days' notice";
+    let status = |text: &str, anchor: &str, quote: &str| {
+        let facts = vec![
+            fact("notice_period", "30", Some("days"), notice),
+            fact("notice_anchor", anchor, None, quote),
+        ];
+        one(vec![doc("a.txt", facts)], &[("a.txt", text)]).status
+    };
+    for (rule, anchor) in [
+        ("to the end of the month", "end_of_month"),
+        ("to the end of a calendar quarter", "end_of_quarter"),
+    ] {
+        let text = format!("{notice} {rule}. Rent is due on Mondays.");
+        assert_eq!(status(&text, anchor, rule), Status::Ready, "{text}");
+    }
+    let text = format!("You can end the rental at any time. {notice}.");
+    assert_eq!(status(&text, "any_time", "at any time"), Status::Ready);
+    // Lookalikes: the words are about something else.
+    for (other, anchor) in [
+        ("Rent is due at the end of the month", "end_of_month"),
+        ("Prices change at the end of a quarter", "end_of_quarter"),
+        ("You can call us at any time", "any_time"),
+    ] {
+        let text = format!("{notice}. {other}.");
+        for quote in [other, &format!("{other}."), &text] {
+            assert_ne!(status(&text, anchor, quote), Status::Ready, "{quote}");
+        }
+    }
+}

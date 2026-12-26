@@ -164,9 +164,12 @@ fn sentence(clean: &str, at: &Range<usize>) -> Range<usize> {
         .char_indices()
         .filter_map(ends)
         .next_back();
-    let end = clean[at.end..]
+    // A quote can include the full stop that ends its sentence.
+    let words = clean[at.clone()].trim_end_matches(['.', '!', '?']).len();
+    let last = at.start + words;
+    let end = clean[last..]
         .char_indices()
-        .map(|(i, c)| (at.end + i, c))
+        .map(|(i, c)| (last + i, c))
         .find_map(ends);
     start.map_or(0, |(_, after)| after).min(at.start)..end.map_or(clean.len(), |(before, _)| before)
 }
@@ -271,16 +274,20 @@ mod tests {
 
     #[test]
     fn no_anchor_from_another_sentence() {
-        let text = "You must give 30 days' notice. Rent is due at the end of the month.";
-        let got = repaired(
-            text,
-            &[(
-                FactType::NoticePeriod,
-                "30",
-                Some("days"),
+        for next in [
+            "Rent is due at the end of the month.",
+            "\nRent is due at the end of the month.",
+        ] {
+            let text = format!("You must give 30 days' notice. {next}");
+            for quote in [
                 "30 days' notice",
-            )],
-        );
-        assert_eq!(got.len(), 1, "{got:?}");
+                "30 days' notice.",
+                "You must give 30 days' notice.",
+            ] {
+                let fact = (FactType::NoticePeriod, "30", Some("days"), quote);
+                let got = repaired(&text, &[fact]);
+                assert_eq!(got.len(), 1, "{got:?}");
+            }
+        }
     }
 }

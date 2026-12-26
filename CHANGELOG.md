@@ -17,6 +17,8 @@ Fixed:
 
 - **A wrong READY date:** a length counted from something else, such as "three years from the date of delivery", was
   counted from the purchase or start date. It is now CHECK.
+- **Another wrong READY date:** words about something else, such as "Rent is due at the end of the month", could be used
+  as the rule for giving notice. It is now CHECK.
 - **A misleading READY date:** if a contract renews by itself but the AI doesn't report it, "ends on" is now CHECK.
 - ID numbers are now removed from `facts.json` too. The plugin used to delete the whole file.
 - Two contracts in one document are told apart, such as "Broadband and TV (tv)" and "Broadband and TV (broadband)".

@@ -278,7 +278,12 @@ fn supports(
             }
         }
         Value::Bool(b) if (lang.auto_renews)(quote) == Some(b) => Verdict::Confirmed,
-        Value::Anchor(a) if (lang.anchor)(quote) == Some(a) => Verdict::Confirmed,
+        Value::Anchor(a)
+            if (lang.anchor)(quote) == Some(a)
+                && (lang.anchor_is_for_notice)(&doc.text.clean, span) =>
+        {
+            Verdict::Confirmed
+        }
         Value::Text if t == FactType::ReceivedByRule && (lang.mentions_receipt)(quote) => {
             Verdict::Confirmed
         }
@@ -287,7 +292,7 @@ fn supports(
         }
         Value::Text => no(format!("The quote doesn't clearly show {label}.")),
         _ => no(format!(
-            "The words in the quote don't clearly show the {label}."
+            "The words in the quote don't clearly show {label}."
         )),
     }
 }
