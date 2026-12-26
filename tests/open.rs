@@ -1,5 +1,8 @@
 //! Runs `open` and asks for its pages as a browser would, and as an attacker would.
 
+mod common;
+
+use common::{ollama, says};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -17,6 +20,11 @@ struct Open {
 
 impl Open {
     fn new(files: &[(&str, &str)], facts: Option<Value>) -> Self {
+        // Nothing answers on port 9.
+        Self::with_model(files, facts, 9)
+    }
+
+    fn with_model(files: &[(&str, &str)], facts: Option<Value>, port: u16) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let folder = std::env::temp_dir().join(format!(
             "lastsafeday-open-{}-{}",
@@ -33,6 +41,7 @@ impl Open {
         }
         let mut program = Command::new(env!("CARGO_BIN_EXE_lastsafeday"))
             .args(["open", "--no-browser", "--today", "2026-12-10"])
+            .args(["--port", &port.to_string()])
             .arg(&folder)
             .stdout(Stdio::piped())
             .spawn()
@@ -493,4 +502,118 @@ fn another_website_cannot_answer() {
         open.results()[0]
     );
     assert!(!open.folder.join("lastsafeday/answers.json").exists());
+}
+
+fn guarantee(file: &str) -> String {
+    let quote = "The guarantee ends on 31 May 2027";
+    let form = json!({
+        "all_sentences_with_dates_or_periods": [], "changes_an_earlier_contract": false,
+        "kind": "warranty", "title": format!("Read {file}"), "other_party": "", "language": "en",
+        "contracts": [{"about": "washer", "facts": [{"fact": "end_date", "quote": quote, "value": "2027-05-31"}]}]
+    });
+    form.to_string()
+}
+
+/// Waits until reading has ended, and returns the last state.
+fn wait(open: &Open) {
+    for _ in 0..200 {
+        let state = open.get("read/state").1;
+        if state.contains("\"running\":false") {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    panic!("it never ended");
+}
+
+const GUARANTEE: &str = "ONE. The guarantee ends on 31 May 2027.";
+
+#[test]
+fn documents_are_read_from_the_page() {
+    let (port, requests) = ollama(vec![("ONE", says("stop", &guarantee("one")))]);
+    let open = Open::with_model(&[("one.txt", GUARANTEE)], None, port);
+    let own = format!("http://{}", open.host);
+    assert!(open.get("").1.contains("Read documents"));
+    let page = open.get("read").1;
+    assert!(
+        page.contains("one.txt") && page.contains("Read 1 document<"),
+        "{page}"
+    );
+    assert!(
+        requests.lock().unwrap().is_empty(),
+        "nothing starts by itself"
+    );
+    assert_eq!(open.post("read/start", "", &own).0, 303);
+    wait(&open);
+    assert!(open.get("read").1.contains("See your deadlines"));
+    let page = open.get("").1;
+    assert!(
+        page.contains("Read one") && page.contains("31 May 2027") && page.contains("READY"),
+        "{page}"
+    );
+    let report = std::fs::read_to_string(open.folder.join("lastsafeday/report.html")).unwrap();
+    assert!(report.contains("Read one"));
+
+    // A new document is noticed. Reading again keeps the old facts and the answers.
+    std::fs::write(open.folder.join("two.txt"), GUARANTEE).unwrap();
+    assert!(open.get("").1.contains("1 new document"));
+    let answers = open.folder.join("lastsafeday/answers.json");
+    std::fs::write(&answers, "[]").unwrap();
+    assert_eq!(open.post("read/start", "", &own).0, 303);
+    wait(&open);
+    assert_eq!(open.results().len(), 2);
+    let before =
+        std::fs::read_to_string(open.folder.join("lastsafeday/facts-before.json")).unwrap();
+    assert!(
+        before.contains("one.txt") && !before.contains("two.txt"),
+        "{before}"
+    );
+    assert!(answers.exists());
+}
+
+#[test]
+fn stopping_changes_nothing() {
+    let (port, requests) = ollama(vec![("SLOW", says("stop", &guarantee("slow")))]);
+    let slow = "SLOW. The guarantee ends on 31 May 2027.";
+    let (mut files, facts) = contract();
+    files.extend([("b.txt", slow), ("c.txt", slow), ("a.txt", slow)]);
+    let open = Open::with_model(&files, Some(facts), port);
+    let old = std::fs::read(open.folder.join("facts.json")).unwrap();
+    let own = format!("http://{}", open.host);
+    open.post("read/start", "", &own);
+    // A second start doesn't begin again.
+    open.post("read/start", "", &own);
+    let page = open.get("read").1;
+    assert!(
+        page.contains("Reading your documents") && page.contains("of 3 read"),
+        "{page}"
+    );
+    assert!(open.get("").1.contains("Reading 1 of 3"));
+    open.post("read/stop", "", &own);
+    assert!(open.get("read").1.contains("Stopping after this document"));
+    wait(&open);
+    assert!(open.get("read").1.contains("Nothing was changed"));
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    assert_eq!(std::fs::read(open.folder.join("facts.json")).unwrap(), old);
+}
+
+#[test]
+fn problems_with_reading_are_explained() {
+    let (files, facts) = contract();
+    let open = Open::new(&files, Some(facts));
+    let own = format!("http://{}", open.host);
+    // Another website can't start it.
+    assert_eq!(open.post("read/start", "", "https://evil.example").0, 404);
+    assert!(open.get("read/state").1.contains("\"running\":false"));
+    open.post("read/start", "", &own);
+    wait(&open);
+    let page = open.get("read").1;
+    assert!(
+        page.contains("role=\"alert\"") && page.contains("https://ollama.com"),
+        "{page}"
+    );
+    assert!(open.get("").1.contains("Gym"), "the old results stay");
+
+    let empty = Open::new(&[], None);
+    assert!(empty.get("read").1.contains("Put PDF, Word or text files"));
 }

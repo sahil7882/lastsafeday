@@ -1,6 +1,6 @@
 #![expect(clippy::print_stdout, reason = "this is a command-line program")]
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use jiff::civil::Date;
 use lastsafeday::answers::{self, Answer};
@@ -55,6 +55,12 @@ enum Command {
         /// Only print the address.
         #[arg(long)]
         no_browser: bool,
+        /// The model that reads documents when you start it in the page.
+        #[arg(long, default_value = ai::DEFAULT_MODEL)]
+        model: String,
+        /// The port that Ollama uses on this computer.
+        #[arg(long, default_value_t = 11434)]
+        port: u16,
         /// Use this date as today (YYYY-MM-DD).
         #[arg(long)]
         today: Option<Date>,
@@ -152,8 +158,10 @@ fn main() -> Result<()> {
             let ollama = ai::Ollama::connect(port, &model)?;
             let progress = |n: usize, file: &str| {
                 println!("Reading {n} of {}: {}", files.len(), output::plain(file));
+                true
             };
-            let facts = quietly(|| scan::scan(&folder, &files, &ollama, &progress));
+            let facts = quietly(|| scan::scan(&folder, &files, &ollama, &progress))
+                .context("reading was stopped")?;
             save_facts(&path, &facts)?;
             println!();
             run_check(&path, now(today))
@@ -174,12 +182,14 @@ fn main() -> Result<()> {
         Command::Open {
             folder,
             no_browser,
+            model,
+            port,
             today,
         } => {
             anyhow::ensure!(folder.is_dir(), "{} isn't a folder", folder.display());
             // Asked for each page, because the program can run past midnight.
             let today = Box::new(move || now(today));
-            web::serve(folder, today, |address| {
+            web::serve(folder, today, model, port, |address| {
                 println!("Your deadlines: {address}\nPress Ctrl+C to stop.");
                 if !no_browser && web::browse(address).is_err() {
                     println!("The browser didn't open. Copy the address into it.");

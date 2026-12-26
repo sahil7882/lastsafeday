@@ -56,17 +56,20 @@ fn supported(name: &str) -> bool {
 }
 
 /// Reads every document. One that can't be read becomes a question, so it still
-/// shows up in the results.
+/// shows up in the results. `progress` is asked before each one, and returns
+/// false to stop. Then there is no result.
 pub fn scan(
     folder: &Path,
     files: &[String],
     ai: &dyn Reader,
-    progress: &dyn Fn(usize, &str),
-) -> FactsFile {
+    progress: &dyn Fn(usize, &str) -> bool,
+) -> Option<FactsFile> {
     let mut documents = Vec::new();
     let mut letters = Vec::new();
     for (i, file) in files.iter().enumerate() {
-        progress(i + 1, file);
+        if !progress(i + 1, file) {
+            return None;
+        }
         let mut source = read::read(folder, file);
         let path = folder.join(file);
         let copied = match &source.content {
@@ -108,7 +111,7 @@ pub fn scan(
     letters::link(&mut documents, &letters);
     let mut facts = FactsFile { documents };
     redact::facts(&mut facts);
-    facts
+    Some(facts)
 }
 
 /// The copy is only used to report facts. `check` looks at the file again, so

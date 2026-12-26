@@ -3,6 +3,7 @@
 use super::Results;
 use super::document::{self, Shown};
 use super::question::{self, Form, Given, Kind, Sent};
+use super::reading;
 use crate::check::{Action, Outcome, Status, USES_ANSWER};
 use crate::dates::show;
 use crate::output::{place, status_word};
@@ -68,6 +69,8 @@ struct App<'a> {
     /// The way back to the start of the page's address.
     root: &'a str,
     folder: String,
+    /// The words of the link to the page that reads documents.
+    reading: String,
     today: String,
     /// False if the documents weren't read yet.
     read: bool,
@@ -79,7 +82,12 @@ struct App<'a> {
 }
 
 /// `failed` is an answer that couldn't be saved, and why.
-pub fn page(r: &Results, key: Option<&str>, failed: Option<(&Sent, String)>) -> Result<String> {
+pub fn page(
+    app: &super::App,
+    r: &Results,
+    key: Option<&str>,
+    failed: Option<(&Sent, String)>,
+) -> Result<String> {
     let mut groups = [
         ("Needs your answer", vec![]),
         ("Coming up", vec![]),
@@ -115,8 +123,6 @@ pub fn page(r: &Results, key: Option<&str>, failed: Option<(&Sent, String)>) -> 
             name,
             rows: g.into_iter().map(row).collect(),
         });
-    let folder = r.folder.canonicalize().ok();
-    let folder = folder.as_ref().and_then(|f| f.file_name());
     Ok(App {
         // The page after a failed answer has a longer address.
         root: match (key, &failed) {
@@ -124,7 +130,8 @@ pub fn page(r: &Results, key: Option<&str>, failed: Option<(&Sent, String)>) -> 
             (_, None) => "../",
             _ => "../../",
         },
-        folder: folder.map_or_else(String::new, |f| f.to_string_lossy().into_owned()),
+        folder: app.name(),
+        reading: reading::link(app, r.facts.as_ref()),
         today: show(r.today),
         read: r.facts.is_some(),
         problem: None,
@@ -140,6 +147,7 @@ pub fn problem(why: &str) -> Result<String> {
     Ok(App {
         root: "",
         folder: String::new(),
+        reading: String::new(),
         today: String::new(),
         read: true,
         problem: Some(why),
