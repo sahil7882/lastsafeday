@@ -592,13 +592,24 @@ fn documents_are_read_from_the_page() {
     assert!(report.contains("Read one"));
 
     // A new document is noticed. Reading again keeps the old facts and the answers.
-    std::fs::write(open.folder.join("two.txt"), GUARANTEE).unwrap();
+    let two = format!("{GUARANTEE} Keep this card.");
+    std::fs::write(open.folder.join("two.txt"), two).unwrap();
     assert!(open.get("").1.contains("1 new document"));
     let answers = open.folder.join("lastsafeday/answers.json");
     std::fs::write(&answers, "[]").unwrap();
+    let page = open.get("read").1;
+    assert!(
+        page.contains("Read 1 document<") && page.contains("Read everything again"),
+        "{page}"
+    );
     assert_eq!(open.post("read/start", "", &own).0, 303);
     wait(&open);
     assert_eq!(open.results().len(), 2);
+    assert_eq!(
+        requests.lock().unwrap().len(),
+        2,
+        "only the new one is read"
+    );
     let before =
         std::fs::read_to_string(open.folder.join("lastsafeday/facts-before.json")).unwrap();
     assert!(
@@ -606,6 +617,27 @@ fn documents_are_read_from_the_page() {
         "{before}"
     );
     assert!(answers.exists());
+
+    // Nothing new: starting does nothing, and the copy of the old facts stays.
+    assert!(open.get("read").1.contains("nothing new to read"));
+    open.post("read/start", "", &own);
+    wait(&open);
+    assert_eq!(requests.lock().unwrap().len(), 2);
+    let kept = std::fs::read_to_string(open.folder.join("lastsafeday/facts-before.json")).unwrap();
+    assert_eq!(kept, before);
+    // A file that is gone leaves the results without reading.
+    std::fs::remove_file(open.folder.join("two.txt")).unwrap();
+    assert!(open.get("").1.contains("Update the results"));
+    open.post("read/start", "", &own);
+    wait(&open);
+    assert_eq!(
+        (open.results().len(), requests.lock().unwrap().len()),
+        (1, 2)
+    );
+    // Everything again, if the user asks for it.
+    open.post("read/start", "all=1", &own);
+    wait(&open);
+    assert_eq!(requests.lock().unwrap().len(), 3);
 }
 
 #[test]

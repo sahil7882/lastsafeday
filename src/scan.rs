@@ -1,6 +1,7 @@
 //! Finds the documents in a folder and has the AI read them one by one.
 
 mod letters;
+mod memory;
 mod quotes;
 
 use crate::ai::{Reader, Reading};
@@ -8,6 +9,8 @@ use crate::facts::{Document, FactsFile, Kind, Unclear};
 use crate::read::{self, Content};
 use crate::redact;
 use anyhow::{Context, Result, anyhow, ensure};
+use memory::Known;
+pub use memory::{File, Plan, State};
 use std::path::Path;
 
 const TYPES: &[&str] = &[
@@ -55,63 +58,144 @@ fn supported(name: &str) -> bool {
         .is_some_and(|e| TYPES.contains(&e.to_string_lossy().to_lowercase().as_str()))
 }
 
-/// Reads every document. One that can't be read becomes a question, so it still
-/// shows up in the results. `progress` is asked before each one, and returns
-/// false to stop. Then there is no result.
+/// Compares the documents in the folder with those that were read before.
+/// `everything` reads all of them again.
+pub fn plan(folder: &Path, everything: bool) -> Result<Plan> {
+    Ok(memory::plan(folder, find(folder)?, everything, false))
+}
+
+/// The same, but faster and only good enough to show it.
+pub fn look(folder: &Path) -> Result<Plan> {
+    Ok(memory::plan(folder, find(folder)?, false, true))
+}
+
+/// New facts that aren't saved yet.
+#[derive(Debug)]
+pub struct Scanned {
+    facts: FactsFile,
+    documents: Vec<Known>,
+}
+
+impl Scanned {
+    pub fn save(self, folder: &Path) -> Result<()> {
+        memory::save(folder, &self.facts, self.documents)
+    }
+}
+
+/// Reads the documents of the plan. One that can't be read becomes a question, so
+/// it still shows up in the results. `progress` is asked before each one, and
+/// returns false to stop. Then there is no result. Without an AI, nothing new is
+/// read.
 pub fn scan(
     folder: &Path,
-    files: &[String],
-    ai: &dyn Reader,
+    plan: &Plan,
+    ai: Option<&dyn Reader>,
     progress: &dyn Fn(usize, &str) -> bool,
-) -> Option<FactsFile> {
-    let mut documents = Vec::new();
-    let mut letters = Vec::new();
-    for (i, file) in files.iter().enumerate() {
-        if !progress(i + 1, file) {
-            return None;
-        }
-        let mut source = read::read(folder, file);
-        let path = folder.join(file);
-        let copied = match &source.content {
-            Content::Photo => Some(copy_photo(&path, ai)),
-            Content::Scan => Some(copy_pages(&path, &source.scanned, ai)),
-            Content::Text(pages) if !source.scanned.is_empty() => {
-                // If this fails, the text is still used. `check` says which
-                // pages are pictures either way.
-                let copy = copy_pages(&path, &source.scanned, ai);
-                copy.ok().map(|c| Ok(add(pages, &source.scanned, &c)))
+) -> Option<Scanned> {
+    let mut known = Vec::new();
+    let mut signs = Vec::new();
+    let mut n = 0;
+    for f in &plan.files {
+        let (k, text) = if let Some(k) = &f.known {
+            let mut k = k.clone();
+            k.document.file.clone_from(&f.name);
+            k.mark = f.mark.clone();
+            let text = k.copied.clone();
+            let from_file = || read::printable(&f.name, &read::read(folder, &f.name));
+            (k, text.unwrap_or_else(from_file))
+        } else {
+            n += 1;
+            if !progress(n, &f.name) {
+                return None;
             }
-            _ => None,
+            one(folder, f, ai)
         };
-        if let Some(copied) = copied {
-            if copied.is_ok() {
-                source.scanned.clear();
-            }
-            source.content = match copied {
-                Ok(pages) => Content::Text(pages),
-                Err(e) => Content::Unreadable(format!("the text couldn't be copied from it: {e}")),
-            };
-        }
-        let text = read::printable(file, &source);
-        let reading = match source.content.clone() {
-            Content::Text(_) => ai
-                .read(&text)
-                .map(|mut r| {
-                    quotes::repair(source, &mut r);
-                    r
-                })
-                .map_err(|e| format!("the AI couldn't read it: {e}")),
-            Content::Unreadable(why) => Err(why),
-            Content::Photo | Content::Scan => Err("it has no text".into()),
-        };
-        let changes = reading.as_ref().is_ok_and(|r| r.changes_another);
-        letters.push(letters::Signs::new(&text, changes));
-        documents.push(reading.map_or_else(|why| not_read(file, &why), |r| document(file, r)));
+        signs.push(letters::Signs::new(&text, k.changes));
+        known.push(k);
     }
-    letters::link(&mut documents, &letters);
+    let mut documents: Vec<Document> = known.iter().map(|k| k.document.clone()).collect();
+    letters::link(&mut documents, &signs);
+    // What is remembered has no links yet. But they decide which documents may
+    // have an ID number.
+    let mut plain = FactsFile {
+        documents: known.iter().map(|k| k.document.clone()).collect(),
+    };
+    for (d, linked) in plain.documents.iter_mut().zip(&documents) {
+        d.amends.clone_from(&linked.amends);
+    }
+    redact::facts(&mut plain);
+    for (k, mut d) in known.iter_mut().zip(plain.documents) {
+        d.amends = None;
+        k.document = d;
+    }
     let mut facts = FactsFile { documents };
     redact::facts(&mut facts);
-    Some(facts)
+    Some(Scanned {
+        facts,
+        documents: known,
+    })
+}
+
+/// Reads one document. Returns it with its text.
+fn one(folder: &Path, f: &File, ai: Option<&dyn Reader>) -> (Known, String) {
+    let file = &f.name;
+    let known = |document, changes, copied, complete| Known {
+        mark: f.mark.clone(),
+        document,
+        changes,
+        copied,
+        complete,
+    };
+    let Some(ai) = ai else {
+        let d = not_read(file, "there is no model to read it");
+        return (known(d, false, None, false), String::new());
+    };
+    let mut source = read::read(folder, file);
+    let path = folder.join(file);
+    let mut complete = true;
+    let copied = match &source.content {
+        Content::Photo => Some(copy_photo(&path, ai)),
+        Content::Scan => Some(copy_pages(&path, &source.scanned, ai)),
+        Content::Text(pages) if !source.scanned.is_empty() => {
+            // If this fails, the text is still used. `check` says which
+            // pages are pictures either way.
+            let copy = copy_pages(&path, &source.scanned, ai);
+            complete = copy.is_ok();
+            copy.ok().map(|c| Ok(add(pages, &source.scanned, &c)))
+        }
+        _ => None,
+    };
+    let from_pictures = copied.is_some();
+    if let Some(copied) = copied {
+        if copied.is_ok() {
+            source.scanned.clear();
+        }
+        source.content = match copied {
+            Ok(pages) => Content::Text(pages),
+            Err(e) => Content::Unreadable(format!("the text couldn't be copied from it: {e}")),
+        };
+    }
+    let mut text = read::printable(file, &source);
+    let reading = match source.content.clone() {
+        Content::Text(_) => ai
+            .read(&text)
+            .map(|mut r| {
+                quotes::repair(source, &mut r);
+                r
+            })
+            .map_err(|e| format!("the AI couldn't read it: {e}")),
+        Content::Unreadable(why) => Err(why),
+        Content::Photo | Content::Scan => Err("it has no text".into()),
+    };
+    if from_pictures {
+        // The same text as later, when it is remembered.
+        text = redact::id_numbers(&text);
+    }
+    let copied = from_pictures.then(|| text.clone());
+    let changes = reading.as_ref().is_ok_and(|r| r.changes_another);
+    complete &= reading.is_ok();
+    let document = reading.map_or_else(|why| not_read(file, &why), |r| document(file, r));
+    (known(document, changes, copied, complete), text)
 }
 
 /// The copy is only used to report facts. `check` looks at the file again, so

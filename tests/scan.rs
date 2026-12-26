@@ -618,3 +618,135 @@ fn text_that_a_scanner_added_is_never_ready() {
         );
     }
 }
+
+fn letter_form() -> Value {
+    let facts = json!([{
+        "fact": "notice_period", "quote": "90 days' notice before the end of the term",
+        "value": 90, "unit": "days"
+    }]);
+    let mut form = form("contract", json!("Gym Ltd"), &[("membership", facts)]);
+    form["changes_an_earlier_contract"] = json!(true);
+    form
+}
+
+/// A second scan of `f` must lead to the same facts as reading everything again.
+fn same_as_everything(f: &Folder, port: u16) {
+    let kept = f.read("facts.json");
+    let (ok, text) = f.scan(port, &["--replace"]);
+    assert!(ok, "{text}");
+    assert_eq!(kept, f.read("facts.json"));
+}
+
+#[test]
+fn only_new_and_changed_documents_are_read_again() {
+    let f = Folder::new("again");
+    f.file("gym.txt", GYM);
+    let (port, requests) = ollama(vec![
+        ("LETTER", says("stop", &letter_form().to_string())),
+        ("GYM", gym()),
+    ]);
+    let read = || std::mem::take(&mut *requests.lock().unwrap()).len();
+    assert!(f.scan(port, &[]).1.contains("cancel by 30 Dec 2026"));
+    assert_eq!(read(), 1);
+
+    // Nothing new needs no model, and says so. Port 9 is never Ollama.
+    let (ok, text) = f.scan(9, &[]);
+    assert!(ok && text.contains("Nothing new to read"), "{text}");
+    assert!(text.contains("READY"), "{text}");
+
+    // A new letter still changes the contract that was read before.
+    f.file("letter.txt", LETTER);
+    let (ok, text) = f.scan(port, &[]);
+    assert!(ok && text.contains("Reading 1 of 1: letter.txt"), "{text}");
+    assert!(text.contains("1 document hasn't changed"), "{text}");
+    assert!(
+        text.contains("30 Nov 2026") && !text.contains("30 Dec 2026"),
+        "{text}"
+    );
+    assert_eq!(read(), 1);
+    same_as_everything(&f, port);
+    assert_eq!(read(), 2);
+
+    // A renamed document isn't read again, and a missing one is gone. Then
+    // nothing of the letter may be left in the contract.
+    std::fs::rename(f.0.join("gym.txt"), f.0.join("sport.txt")).unwrap();
+    std::fs::remove_file(f.0.join("letter.txt")).unwrap();
+    let (ok, text) = f.scan(9, &[]);
+    assert!(ok && text.contains("cancel by 30 Dec 2026"), "{text}");
+    let facts = f.read("facts.json");
+    assert!(
+        facts.contains("sport.txt") && !facts.contains("gym.txt") && !facts.contains("letter.txt"),
+        "{facts}"
+    );
+    same_as_everything(&f, port);
+    read();
+
+    // The same size and time don't hide a change.
+    let path = f.0.join("sport.txt");
+    let time = std::fs::metadata(&path).unwrap().modified().unwrap();
+    f.file("sport.txt", &GYM.replace("60 days", "61 days"));
+    let file = std::fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(time).unwrap();
+    drop(file);
+    let (_, text) = f.scan(port, &[]);
+    assert_eq!(read(), 1, "{text}");
+}
+
+#[test]
+fn a_document_that_failed_is_read_again() {
+    let f = Folder::new("failed");
+    f.file("gym.txt", GYM).file("bad.txt", "BAD.");
+    let (port, _) = ollama(vec![("BAD", says("stop", "nonsense")), ("GYM", gym())]);
+    assert!(f.scan(port, &[]).1.contains("This document wasn't read"));
+    let (port, requests) = ollama(vec![("BAD", gym())]);
+    let (ok, text) = f.scan(port, &[]);
+    assert!(ok && !text.contains("wasn't read"), "{text}");
+    assert_eq!(requests.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn facts_from_someone_else_are_never_replaced_by_a_second_scan() {
+    let f = Folder::new("edited");
+    f.file("gym.txt", GYM);
+    let (port, requests) = ollama(vec![("GYM", gym())]);
+    f.scan(port, &[]);
+    // Claude or the user wrote it again.
+    let mine = f.read("facts.json").replace("My contract", "Mine");
+    f.file("facts.json", &mine);
+    let (ok, text) = f.scan(port, &[]);
+    assert!(!ok && text.contains("--replace"), "{text}");
+    assert_eq!(f.read("facts.json"), mine);
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    // A damaged memory only means that everything is read.
+    assert!(f.scan(port, &["--replace"]).0);
+    f.file("lastsafeday/read.json", "{");
+    assert!(!f.scan(port, &[]).0);
+    assert!(f.scan(port, &["--replace"]).0);
+}
+
+#[test]
+fn id_numbers_are_not_remembered() {
+    let f = Folder::new("remember-id");
+    let text = "PASSPORT. Passport No. 533380006. Date of expiry 2 May 2031";
+    f.file("p.txt", text).file("p.jpg", "photo");
+    let facts = json!([{"fact": "expiry_date", "quote": "Passport No. 533380006. Date of expiry 2 May 2031", "value": "2031-05-02"}]);
+    let form = form(
+        "id",
+        json!("Office 533380006"),
+        &[("passport 533380006", facts)],
+    );
+    let (port, _) = ollama(vec![
+        ("Copy all the text", says("stop", text)),
+        ("PASSPORT", says("stop", &form.to_string())),
+    ]);
+    let (ok, out) = f.scan(port, &[]);
+    assert!(ok, "{out}");
+    let memory = f.read("lastsafeday/read.json");
+    assert!(
+        memory.contains("p.jpg") && !memory.contains("533380006"),
+        "{memory}"
+    );
+    let (ok, out) = f.scan(9, &[]);
+    assert!(ok && out.contains("Nothing new"), "{out}");
+    same_as_everything(&f, port);
+}

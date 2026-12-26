@@ -5,6 +5,7 @@ use super::App;
 use super::theme::Chosen;
 use super::view::{Top, weekday};
 use crate::facts::FactsFile;
+use crate::scan::{Plan, State as FileState};
 use crate::{ai, folder, scan};
 use anyhow::{Context, Result, ensure};
 use askama::Template;
@@ -58,6 +59,12 @@ struct Page {
     finished: bool,
     /// There are results already, which reading replaces.
     replaces: bool,
+    /// Only new and changed documents have to be read.
+    known: bool,
+    /// Nothing has to be read, but a file is gone, has another name or is a copy.
+    moved: bool,
+    /// How many have to be read.
+    new: usize,
     /// Why it isn't running, or can't.
     note: String,
 }
@@ -66,6 +73,8 @@ struct File {
     name: String,
     /// "done", "now" or "".
     state: &'static str,
+    /// What the user sees.
+    word: &'static str,
 }
 
 impl Reading {
@@ -113,26 +122,34 @@ fn time_left(seconds: u64, done: usize, all: usize) -> String {
     }
 }
 
-/// Starts to read all documents of the folder. Nothing is saved before all are read.
-pub fn start(app: &Arc<App>) {
+/// Starts to read new and changed documents, or all of them. Nothing is saved
+/// before every document is read.
+pub fn start(app: &Arc<App>, everything: bool) {
     let mut state = app.reading.state();
     if matches!(*state, State::Running { .. }) {
         return;
     }
-    let files = scan::find(&app.folder).and_then(|files| {
-        ensure!(!files.is_empty(), "There are no documents in this folder.");
-        Ok(files)
+    let plan = scan::plan(&app.folder, everything).and_then(|plan| {
+        ensure!(
+            !plan.files.is_empty(),
+            "There are no documents in this folder."
+        );
+        Ok(plan)
     });
-    let files = match files {
-        Ok(files) => files,
+    let plan = match plan {
+        Ok(plan) => plan,
         Err(e) => {
             *state = State::Failed(format!("{e:#}"));
             return;
         }
     };
+    if !plan.outdated() {
+        *state = State::Idle;
+        return;
+    }
     app.reading.stop.store(false, Ordering::Relaxed);
     *state = State::Running {
-        files: files.clone(),
+        files: plan.to_read().map(|f| f.name.clone()).collect(),
         done: 0,
         since: Instant::now(),
     };
@@ -140,7 +157,7 @@ pub fn start(app: &Arc<App>) {
     let app = Arc::clone(app);
     std::thread::spawn(move || {
         // A crash must not leave the page waiting forever.
-        let work = std::panic::AssertUnwindSafe(|| read(&app, &files));
+        let work = std::panic::AssertUnwindSafe(|| read(&app, &plan));
         let end = match std::panic::catch_unwind(work) {
             Ok(Ok(true)) => State::Done,
             Ok(Ok(false)) => State::Stopped,
@@ -152,15 +169,20 @@ pub fn start(app: &Arc<App>) {
 }
 
 /// Returns false if it was stopped. Then nothing has changed.
-fn read(app: &App, files: &[String]) -> Result<bool> {
-    let model = ai::Ollama::connect(app.port, &app.model)?;
+fn read(app: &App, plan: &Plan) -> Result<bool> {
+    let model = if plan.to_read().next().is_some() {
+        Some(ai::Ollama::connect(app.port, &app.model)?)
+    } else {
+        None
+    };
+    let model = model.as_ref().map(|m| m as &dyn ai::Reader);
     let progress = |n: usize, _: &str| {
         if let State::Running { done, .. } = &mut *app.reading.state() {
             *done = n - 1;
         }
         !app.reading.stop.load(Ordering::Relaxed)
     };
-    let Some(facts) = scan::scan(&app.folder, files, &model, &progress) else {
+    let Some(new) = scan::scan(&app.folder, plan, model, &progress) else {
         return Ok(false);
     };
     let path = folder::facts_path(&app.folder);
@@ -169,7 +191,7 @@ fn read(app: &App, files: &[String]) -> Result<bool> {
         std::fs::create_dir_all(&own)?;
         std::fs::copy(&path, own.join(BEFORE)).context("can't keep a copy of the old facts")?;
     }
-    folder::save_facts(&path, &facts)?;
+    new.save(&app.folder)?;
     app.refresh()?;
     Ok(true)
 }
@@ -177,17 +199,31 @@ fn read(app: &App, files: &[String]) -> Result<bool> {
 /// The link to this page, which says if there is something to do.
 pub fn link(app: &App, facts: Option<&FactsFile>) -> String {
     let p = app.reading.progress();
-    if p.running {
+    if p.running && p.all > 0 {
         return format!("Reading {} of {}", p.done + 1, p.all);
     }
-    let known = facts.map_or(&[][..], |f| &f.documents);
-    let mut files = scan::find(&app.folder).unwrap_or_default();
-    files.retain(|f| known.iter().all(|d| d.file != *f));
-    match files.len() {
-        _ if facts.is_none() => "Read documents".into(),
-        0 => "Read again".into(),
-        1 => "1 new document".into(),
-        n => format!("{n} new documents"),
+    let Some(facts) = facts else {
+        return "Read documents".into();
+    };
+    let Ok(plan) = scan::look(&app.folder) else {
+        return "Read again".into();
+    };
+    let count = |s| plan.files.iter().filter(|f| f.state == s).count();
+    let (new, changed) = if plan.known {
+        (count(FileState::New), count(FileState::Changed))
+    } else {
+        let known = |f: &&scan::File| facts.documents.iter().all(|d| d.file != f.name);
+        (plan.files.iter().filter(known).count(), 0)
+    };
+    match (new, changed) {
+        (0, 0) if plan.known && plan.outdated() && plan.to_read().next().is_none() => {
+            "Update the results".into()
+        }
+        (0, 0) => "Read again".into(),
+        (1, 0) => "1 new document".into(),
+        (n, 0) => format!("{n} new documents"),
+        (0, 1) => "1 changed document".into(),
+        (n, m) => format!("Read {} documents", n + m),
     }
 }
 
@@ -195,29 +231,14 @@ pub fn page(app: &App, look: Chosen) -> Result<String> {
     let progress = app.reading.progress();
     let finished = progress.finished;
     let progress = Some(progress).filter(|p| p.running);
-    let (files, note) = match &*app.reading.state() {
-        State::Running { files, .. } => (Ok(files.clone()), String::new()),
-        State::Idle | State::Done => (scan::find(&app.folder), String::new()),
-        State::Stopped => (
-            scan::find(&app.folder),
-            "Stopped. Nothing was changed.".into(),
-        ),
-        State::Failed(why) => (scan::find(&app.folder), why.clone()),
+    let (running, mut note) = match &*app.reading.state() {
+        State::Running { files, .. } => (Some(files.clone()), String::new()),
+        State::Idle | State::Done => (None, String::new()),
+        State::Stopped => (None, "Stopped. Nothing was changed.".into()),
+        State::Failed(why) => (None, why.clone()),
     };
-    let (files, note) = match files {
-        Ok(files) => (files, note),
-        Err(e) => (vec![], format!("{e:#}")),
-    };
-    let done = progress.as_ref().map(|p| p.done);
-    let files = files.into_iter().enumerate().map(|(i, name)| File {
-        name,
-        state: match done {
-            Some(done) if i < done => "done",
-            Some(done) if i == done => "now",
-            _ => "",
-        },
-    });
-    Ok(Page {
+    let done = progress.as_ref().map_or(0, |p| p.done);
+    let mut page = Page {
         top: Top {
             theme: look.name(),
             folder: app.name(),
@@ -225,13 +246,61 @@ pub fn page(app: &App, look: Chosen) -> Result<String> {
             ..Top::default()
         },
         model: app.model.clone(),
-        files: files.collect(),
+        files: vec![],
         progress,
         finished,
         replaces: folder::facts_path(&app.folder).exists(),
-        note,
+        known: false,
+        moved: false,
+        new: 0,
+        note: String::new(),
+    };
+    if let Some(files) = running {
+        let files = files.into_iter().enumerate().map(|(i, name)| File {
+            name,
+            state: match i {
+                _ if i < done => "done",
+                _ if i == done => "now",
+                _ => "",
+            },
+            word: match i {
+                _ if i < done => "read",
+                _ if i == done => "reading",
+                _ => "",
+            },
+        });
+        page.files = files.collect();
+    } else {
+        match scan::look(&app.folder) {
+            Ok(plan) => {
+                page.known = plan.known;
+                page.new = plan.to_read().count();
+                page.moved = page.new == 0 && plan.outdated();
+                let mut files = plan.files;
+                // What has to be read comes first.
+                files.sort_by_key(|f| f.state == FileState::Read);
+                let files = files.into_iter().map(|f| File {
+                    name: f.name,
+                    state: if f.state == FileState::Read {
+                        ""
+                    } else {
+                        "now"
+                    },
+                    word: match f.state {
+                        _ if !plan.known => "",
+                        FileState::New => "new",
+                        FileState::Changed => "changed",
+                        FileState::Failed => "couldn't be read",
+                        FileState::Read => "read",
+                    },
+                });
+                page.files = files.collect();
+            }
+            Err(e) => note = format!("{e:#}"),
+        }
     }
-    .render()?)
+    page.note = note;
+    Ok(page.render()?)
 }
 
 #[cfg(test)]

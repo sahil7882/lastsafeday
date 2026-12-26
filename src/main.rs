@@ -5,7 +5,7 @@ use clap::{Parser, Subcommand};
 use jiff::civil::Date;
 use lastsafeday::answers::{self, Answer};
 use lastsafeday::facts::{FactType, FactsFile};
-use lastsafeday::folder::{self, quietly, save_facts};
+use lastsafeday::folder::{self, quietly};
 use lastsafeday::{added, ai, check, dates::show, demo, output, read, scan, web};
 use std::path::{Path, PathBuf};
 
@@ -21,14 +21,15 @@ struct Cli {
 enum Command {
     /// Read the documents in a folder with an AI model on this computer.
     ///
-    /// Needs Ollama (https://ollama.com). Documents aren't sent anywhere.
+    /// Needs Ollama (https://ollama.com). Documents aren't sent anywhere. The next time,
+    /// only new and changed documents are read.
     Scan {
         #[arg(default_value = ".")]
         folder: PathBuf,
         /// A model that you installed with "ollama pull".
         #[arg(long, default_value = ai::DEFAULT_MODEL)]
         model: String,
-        /// Replace the facts.json from an earlier scan.
+        /// Read all documents again, and replace facts.json.
         #[arg(long)]
         replace: bool,
         /// The port that Ollama uses on this computer.
@@ -143,26 +144,38 @@ fn main() -> Result<()> {
             port,
             today,
         } => {
-            let path = folder.join("facts.json");
+            let path = folder::facts_path(&folder);
+            let plan = scan::plan(&folder, replace)?;
             anyhow::ensure!(
-                replace || !path.exists(),
-                "{} already exists. Use --replace to read the documents again and replace it",
+                replace || plan.known || !path.exists(),
+                "{} is from something else than the last scan. Use --replace to read all documents and replace it",
                 path.display()
             );
-            let files = scan::find(&folder)?;
             anyhow::ensure!(
-                !files.is_empty(),
+                !plan.files.is_empty(),
                 "there are no documents in {}",
                 folder.display()
             );
-            let ollama = ai::Ollama::connect(port, &model)?;
+            let new = plan.to_read().count();
+            match plan.files.len() - new {
+                0 => {}
+                1 => println!("1 document hasn't changed."),
+                n => println!("{n} documents haven't changed."),
+            }
+            let ollama = if new > 0 {
+                Some(ai::Ollama::connect(port, &model)?)
+            } else {
+                println!("Nothing new to read.");
+                None
+            };
+            let ollama = ollama.as_ref().map(|o| o as &dyn ai::Reader);
             let progress = |n: usize, file: &str| {
-                println!("Reading {n} of {}: {}", files.len(), output::plain(file));
+                println!("Reading {n} of {new}: {}", output::plain(file));
                 true
             };
-            let facts = quietly(|| scan::scan(&folder, &files, &ollama, &progress))
-                .context("reading was stopped")?;
-            save_facts(&path, &facts)?;
+            quietly(|| scan::scan(&folder, &plan, ollama, &progress))
+                .context("reading was stopped")?
+                .save(&folder)?;
             println!();
             run_check(&path, now(today))
         }

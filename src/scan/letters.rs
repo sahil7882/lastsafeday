@@ -2,6 +2,7 @@
 //! time, so it can't do this, and a letter that is missed leaves an old date.
 
 use crate::facts::{Document, Unclear};
+use crate::redact;
 use regex::Regex;
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -80,18 +81,21 @@ pub(super) fn link(docs: &mut [Document], signs: &[Signs]) {
 
 /// True if one document's company is named in both, or if neither names one.
 fn same_party(docs: &[Document], signs: &[Signs], i: usize, j: usize) -> bool {
-    let parties: Vec<String> = [i, j]
+    let parties: Vec<[String; 2]> = [i, j]
         .iter()
         .filter_map(|n| docs[*n].other_party.as_deref())
-        .map(simple)
-        .filter(|p| p.chars().count() >= 3)
+        // Text that was copied from a picture has no long numbers anymore.
+        .map(|p| [simple(p), simple(&redact::id_numbers(p))])
+        .filter(|[p, _]| p.chars().count() >= 3)
         .collect();
     if parties.is_empty() {
         return !docs[j].facts.is_empty();
     }
-    parties
-        .iter()
-        .any(|p| signs[i].text.contains(p) && signs[j].text.contains(p))
+    parties.iter().any(|names| {
+        [i, j]
+            .iter()
+            .all(|n| names.iter().any(|p| signs[*n].text.contains(p)))
+    })
 }
 
 fn ids(d: &Document) -> Vec<String> {

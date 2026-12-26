@@ -8,6 +8,8 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
   next to its document, with the sentence it is based on marked. You can read documents with a model on your computer
   there, answer the program's questions, and see what each answer leads to first. You can also add a reminder
   for something without a document, and download the calendar file and the draft letters. Only your computer can open the page.
+- **Only new and changed documents are read:** when you add a document, `scan` and the page read only that one, and keep the
+  results for the rest. To read all of them again, use `--replace`, or "Read everything again" in the page.
 - **Reminders to give notice:** for contracts that you can leave at the end of a month, quarter or year, the calendar file
   now has the last day to give notice, with reminders.
 - **No ID numbers in names:** `lastsafeday add` refuses a name with a long number, because the report and the calendar file
