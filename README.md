@@ -90,12 +90,16 @@ read HEIC photos. If it isn't clear which contract a letter changes, it asks.
 lastsafeday open ~/Documents/contracts
 ```
 
-![The page in the browser: 7 days left to cancel the gym contract. A horizon is lit from today until that day, with the other deadlines behind it. A line leads from the notice period to the marked sentence in the contract](docs/images/open.png)
+![The start page: 7 days left to cancel the gym contract, a calendar of the next five weeks with the deadlines in it, and a list of everything there is to do](docs/images/open.png)
 
-The horizon is lit from today until the last safe day. Choose a deadline to see the document it comes from, with the
-sentence marked. A hollow number means that you should check the date. You can answer the program's questions in the
-page. When you choose between given answers, you see what each one leads to first. **Read documents** starts the model
-on your computer, as `scan` does, and shows how far it is. The results are replaced only when every document is read.
+The start page shows what comes next, a calendar, and a list of everything there is to do. The shaded days are the
+time that is left. A dashed frame or a hollow number means that you should check the date yourself. Blue means that
+the program needs your answer, and you can give it there. Choose a deadline to see the reasons for its date, next to
+the document with the sentences marked. The button at the top changes between light and dark.
+
+**Read documents** starts the model on your computer, as `scan` does, and shows how far it is. The results are
+replaced only when every document is read.
+
 Only your computer can open the page, and it closes when you press Ctrl+C. `open` isn't in a release yet: build it
 from source as shown under [Install](#install).
 

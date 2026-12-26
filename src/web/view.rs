@@ -1,26 +1,48 @@
-//! Turns the results into the page. Askama escapes everything from a document.
+//! Turns the results into pages. Askama escapes everything from a document.
 
-use super::Results;
+use super::calendar::{self, Calendar};
 use super::document::{self, Shown};
 use super::question::{self, Form, Given, Kind, Sent};
-use super::reading;
+use super::theme::Chosen;
+use super::{App, Results, reading};
 use crate::check::{Action, Outcome, Status, USES_ANSWER};
 use crate::dates::show;
-use crate::output::{place, status_word};
+use crate::output::place;
 use anyhow::Result;
 use askama::Template;
 use jiff::civil::Date;
 
+/// What every page has at its top.
+#[derive(Default)]
+pub struct Top {
+    /// The way back to the start of the page's address.
+    pub root: &'static str,
+    /// "light", "dark", or empty for the system's mode.
+    pub theme: &'static str,
+    pub folder: String,
+    pub today: String,
+    /// The words of the link to the page that reads documents.
+    pub reading: String,
+}
+
+/// One deadline in the list.
 struct Row {
     key: String,
     title: String,
-    /// "cancel by", or the question.
+    /// "Cancel by", or the question.
     label: String,
     date: String,
+    /// The date as on a calendar sheet. Empty for a question.
+    month: String,
+    day: String,
+    /// Only if it isn't this year.
+    year: String,
+    /// "7 days", or empty.
+    distance: String,
     /// From today, for the place on the horizon. None for a question.
     days: Option<i64>,
     status: &'static str,
-    selected: bool,
+    chosen: bool,
 }
 
 struct Group {
@@ -28,12 +50,11 @@ struct Group {
     rows: Vec<Row>,
 }
 
-struct Detail {
+/// The dark card: one deadline, and the time that is left.
+struct Hero {
     key: String,
     title: String,
-    other_party: Option<String>,
     status: &'static str,
-    meaning: &'static str,
     label: String,
     date: String,
     /// There is no last day to act, so the date isn't time that is left.
@@ -44,13 +65,6 @@ struct Detail {
     count: String,
     unit: &'static str,
     form: Option<Form>,
-    given: Vec<Given>,
-    notes: Vec<String>,
-    reminders: Vec<String>,
-    /// Whether the program found every fact in the document.
-    confirmed: bool,
-    facts: Vec<Fact>,
-    documents: Vec<Shown>,
 }
 
 struct Fact {
@@ -64,106 +78,312 @@ struct Fact {
 }
 
 #[derive(Template)]
-#[template(path = "app.html")]
-struct App<'a> {
-    /// The way back to the start of the page's address.
-    root: &'a str,
-    folder: String,
-    /// The words of the link to the page that reads documents.
-    reading: String,
-    today: String,
+#[template(path = "home.html")]
+struct Home {
+    top: Top,
+    hero: Option<Hero>,
+    /// What to do in the next 30 days, beside the calendar.
+    soon: Vec<Group>,
+    /// Everything else, below both.
+    later: Vec<Group>,
+    /// How the parts are arranged, so that no large gap is left.
+    layout: &'static str,
+    calendar: Calendar,
+}
+
+#[derive(Template)]
+#[template(path = "result.html")]
+struct ResultPage {
+    top: Top,
+    hero: Hero,
+    /// For the horizon and the arrow keys.
+    groups: Vec<Group>,
+    earlier: Option<String>,
+    later: Option<String>,
+    status: &'static str,
+    meaning: &'static str,
+    other_party: Option<String>,
+    given: Vec<Given>,
+    notes: Vec<String>,
+    reminders: Vec<String>,
+    /// Whether the program found every fact in the document.
+    confirmed: bool,
+    facts: Vec<Fact>,
+    documents: Vec<Shown>,
+}
+
+#[derive(Template)]
+#[template(path = "message.html")]
+struct Message<'a> {
+    top: Top,
+    problem: Option<&'a str>,
     /// False if the documents weren't read yet.
     read: bool,
-    problem: Option<&'a str>,
-    /// On a small screen, the start shows the list and a result shows its details.
-    start: bool,
-    groups: Vec<Group>,
-    detail: Option<Detail>,
+}
+
+/// The page's own words. READY, CHECK and ANSWER are for the terminal.
+fn word(s: Status) -> &'static str {
+    match s {
+        Status::Ready => "Confirmed",
+        Status::Check => "Check this date",
+        Status::Answer => "Your answer is needed",
+    }
+}
+
+fn class(s: Status) -> &'static str {
+    match s {
+        Status::Ready => "confirmed",
+        Status::Check => "check",
+        Status::Answer => "question",
+    }
+}
+
+fn top(app: &App, look: Chosen, r: &Results, root: &'static str) -> Top {
+    Top {
+        root,
+        theme: look.name(),
+        folder: app.name(),
+        today: weekday(r.today),
+        reading: reading::link(app, r.facts.as_ref()),
+    }
+}
+
+/// The start: what comes next, the calendar and everything there is to do.
+pub fn home(app: &App, look: Chosen, r: &Results, month: Option<&str>) -> Result<String> {
+    let top = top(app, look, r, "");
+    if r.outcomes.is_empty() {
+        let read = r.facts.is_some();
+        return Ok(Message {
+            top,
+            problem: None,
+            read,
+        }
+        .render()?);
+    }
+    let sorted = sorted(r);
+    // The next day to act, or a question if there is none.
+    let next = sorted[NEXT..NEXT + 3].iter().flatten().next();
+    let next = next.or(sorted.iter().flatten().next()).copied();
+    let (soon, later) = groups(r, sorted, next)
+        .into_iter()
+        .partition::<Vec<_>, _>(|g| GROUPS[..LATER].contains(&g.name));
+    let rows = |all: &[Group]| all.iter().map(|g| g.rows.len()).sum();
+    let layout = layout(rows(&soon), rows(&later));
+    Ok(Home {
+        top,
+        hero: next.map(|i| hero(r, i, None)),
+        soon,
+        later,
+        layout,
+        calendar: calendar::build(r, month),
+    }
+    .render()?)
+}
+
+/// Chooses the arrangement that leaves the smaller gap, from about how tall the
+/// parts are. Below the calendar, the later ones stand in two columns.
+fn layout(soon: usize, later: usize) -> &'static str {
+    const CALENDAR: usize = 750;
+    const ROW: usize = 78;
+    let tall = soon * ROW;
+    let across = CALENDAR.abs_diff(tall);
+    let below = (CALENDAR + later * ROW / 2).abs_diff(tall);
+    match soon {
+        0 => "alone",
+        _ if below < across => "crowded",
+        _ => "even",
+    }
 }
 
 /// `failed` is an answer that couldn't be saved, and why.
-pub fn page(
-    app: &super::App,
+pub fn result(
+    app: &App,
+    look: Chosen,
     r: &Results,
-    key: Option<&str>,
+    i: usize,
     failed: Option<(&Sent, String)>,
 ) -> Result<String> {
-    let mut groups = [
-        ("Needs your answer", vec![]),
-        ("Coming up", vec![]),
-        ("No last day", vec![]),
-        ("Passed", vec![]),
-    ];
-    let all: Vec<usize> = (0..r.outcomes.len()).collect();
-    for i in &all {
-        groups[group(r, &r.outcomes[*i])].1.push(*i);
-    }
-    for (_, g) in &mut groups {
-        g.sort_by_key(|i| last_day(&r.outcomes[*i]));
-    }
-    let first = groups.iter().flat_map(|(_, g)| g).next().copied();
-    let selected = key.map_or(first, |k| r.position(k));
-    let row = |i: usize| {
-        let o = &r.outcomes[i];
-        let (label, date) = answer(o);
-        Row {
-            key: r.key(i),
-            title: o.full_title(),
-            label,
-            date: date.map(show).unwrap_or_default(),
-            days: last_day(o).and_then(|d| days(d, r.today)),
-            status: status_word(o.status),
-            selected: selected == Some(i),
-        }
+    let o = &r.outcomes[i];
+    let documents = document::show(r, o);
+    let marked = |n: usize| {
+        let pages = documents.iter().flat_map(|d| &d.pages);
+        let mut parts = pages.flat_map(|p| &p.parts);
+        parts.any(|p| p.quotes.contains(&n))
     };
-    let groups = groups
+    // What a question is about comes first, and then the order of the calculation.
+    let main = document::main_fact(o);
+    let mut order: Vec<usize> = (0..o.evidence.len()).collect();
+    order.sort_by_key(|n| *n != main);
+    let facts = order
         .into_iter()
-        .filter(|(_, g)| !g.is_empty())
-        .map(|(name, g)| Group {
-            name,
-            rows: g.into_iter().map(row).collect(),
+        .map(|n| (n, &o.evidence[n]))
+        .map(|(n, e)| Fact {
+            label: e.label,
+            value: e.value.clone(),
+            // An answer has no quote, only its value.
+            quote: if e.quote == e.value {
+                String::new()
+            } else {
+                e.quote.clone()
+            },
+            place: place(&e.file, e.page),
+            confirmed: e.confirmed,
+            mark: marked(n).then_some(n),
         });
-    Ok(App {
+    let facts = facts.collect();
+    let sorted = sorted(r);
+    let line: Vec<usize> = sorted.iter().flatten().copied().collect();
+    let at = line.iter().position(|x| *x == i).unwrap_or(0);
+    let neighbour = |n: Option<usize>| n.and_then(|n| line.get(n)).map(|x| r.key(*x));
+    Ok(ResultPage {
         // The page after a failed answer has a longer address.
-        root: match (key, &failed) {
-            (None, _) => "",
-            (_, None) => "../",
-            _ => "../../",
+        top: top(
+            app,
+            look,
+            r,
+            if failed.is_some() { "../../" } else { "../" },
+        ),
+        hero: hero(r, i, failed),
+        groups: groups(r, sorted, Some(i)),
+        earlier: neighbour(at.checked_sub(1)),
+        later: neighbour(Some(at + 1)),
+        status: word(o.status),
+        meaning: match o.status {
+            Status::Ready if o.action == Action::Due => "You added this date yourself.",
+            Status::Ready => "The document's own words confirm this date.",
+            Status::Check => "Compare this date with the original before you rely on it.",
+            Status::Answer => "The document doesn't settle this. Only you can.",
         },
-        folder: app.name(),
-        reading: reading::link(app, r.facts.as_ref()),
-        today: show(r.today),
-        read: r.facts.is_some(),
-        problem: None,
-        start: key.is_none(),
-        groups: groups.collect(),
-        detail: selected.map(|i| detail(r, i, failed)),
+        other_party: o.other_party.clone(),
+        given: question::given(r, o),
+        // The page shows the answers themselves, with a way to change them.
+        notes: o
+            .notes
+            .iter()
+            .filter(|n| !n.starts_with(USES_ANSWER))
+            .cloned()
+            .collect(),
+        reminders: o
+            .reminders
+            .iter()
+            .map(|x| if x.act_now { "now".into() } else { show(x.on) })
+            .collect(),
+        confirmed: o.evidence.iter().all(|e| e.confirmed),
+        facts,
+        documents,
     }
     .render()?)
 }
 
 /// The page when the results can't be calculated.
-pub fn problem(why: &str) -> Result<String> {
-    Ok(App {
-        root: "",
-        folder: String::new(),
-        reading: String::new(),
-        today: String::new(),
-        read: true,
+pub fn problem(look: Chosen, why: &str) -> Result<String> {
+    let top = Top {
+        theme: look.name(),
+        ..Top::default()
+    };
+    Ok(Message {
+        top,
         problem: Some(why),
-        start: true,
-        groups: vec![],
-        detail: None,
+        read: true,
     }
     .render()?)
 }
 
-fn group(r: &Results, o: &Outcome) -> usize {
-    match last_day(o) {
-        _ if o.status == Status::Answer => 0,
-        None => 2,
-        Some(d) if d < r.today => 3,
-        Some(_) => 1,
+const GROUPS: [&str; 6] = [
+    "Needs your answer",
+    "Next 7 days",
+    "Next 30 days",
+    "Later",
+    "No last day",
+    "Passed",
+];
+/// The first group with days that are still to come.
+const NEXT: usize = 1;
+/// The first group that isn't urgent.
+const LATER: usize = 3;
+
+/// The results in their groups, soonest first.
+fn sorted(r: &Results) -> [Vec<usize>; GROUPS.len()] {
+    let mut all: [Vec<usize>; GROUPS.len()] = Default::default();
+    for (i, o) in r.outcomes.iter().enumerate() {
+        let left = last_day(o).and_then(|d| days(d, r.today));
+        let group = match left {
+            _ if o.status == Status::Answer => 0,
+            None => 4,
+            Some(n) if n < 0 => 5,
+            Some(0..=7) => 1,
+            Some(8..=30) => 2,
+            Some(_) => 3,
+        };
+        all[group].push(i);
+    }
+    for g in &mut all {
+        g.sort_by_key(|i| last_day(&r.outcomes[*i]));
+    }
+    all
+}
+
+fn groups(r: &Results, sorted: [Vec<usize>; GROUPS.len()], chosen: Option<usize>) -> Vec<Group> {
+    let all = GROUPS.into_iter().zip(sorted);
+    all.filter(|(_, g)| !g.is_empty())
+        .map(|(name, g)| Group {
+            name,
+            rows: g.into_iter().map(|i| row(r, i, chosen)).collect(),
+        })
+        .collect()
+}
+
+fn row(r: &Results, i: usize, chosen: Option<usize>) -> Row {
+    let o = &r.outcomes[i];
+    let (label, date) = answer(o);
+    let part = |format: &str| date.map_or_else(String::new, |d| d.strftime(format).to_string());
+    let left = last_day(o).and_then(|d| days(d, r.today));
+    Row {
+        key: r.key(i),
+        title: o.full_title(),
+        label,
+        date: part("%-d %b %Y"),
+        month: part("%b"),
+        day: part("%-d"),
+        year: match date {
+            Some(d) if d.year() != r.today.year() => d.year().to_string(),
+            _ => String::new(),
+        },
+        distance: match left {
+            None => String::new(),
+            Some(0) => "today".into(),
+            Some(1) => "tomorrow".into(),
+            Some(-1) => "yesterday".into(),
+            Some(n) if n < 0 => format!("{} days ago", -n),
+            Some(n) => format!("{n} days"),
+        },
+        days: left,
+        status: class(o.status),
+        chosen: chosen == Some(i),
+    }
+}
+
+fn hero(r: &Results, i: usize, failed: Option<(&Sent, String)>) -> Hero {
+    let o = &r.outcomes[i];
+    let (label, date) = answer(o);
+    let count = date.and_then(|d| days(d, r.today));
+    Hero {
+        key: r.key(i),
+        title: o.full_title(),
+        status: class(o.status),
+        label,
+        date: date.map(weekday).unwrap_or_default(),
+        lasting: last_day(o).is_none(),
+        long: count.is_some_and(|d| d.abs() > 999),
+        count: count.map_or_else(String::new, |d| d.abs().to_string()),
+        unit: match count {
+            _ if last_day(o).is_none() => "days until it ends",
+            Some(1) => "day left",
+            Some(-1) => "day ago",
+            Some(d) if d < 0 => "days ago",
+            _ => "days left",
+        },
+        form: question::form(r, o, failed),
     }
 }
 
@@ -195,7 +415,7 @@ pub fn days(date: Date, today: Date) -> Option<i64> {
 }
 
 /// "Wed 30 Dec 2026": people plan by the day of the week.
-fn weekday(d: Date) -> String {
+pub fn weekday(d: Date) -> String {
     format!("{} {}", d.strftime("%a"), show(d))
 }
 
@@ -207,86 +427,4 @@ fn capital(s: &str) -> String {
         .flat_map(char::to_uppercase)
         .collect();
     format!("{first}{}", chars.as_str())
-}
-
-fn detail(r: &Results, i: usize, failed: Option<(&Sent, String)>) -> Detail {
-    let o = &r.outcomes[i];
-    let documents = document::show(r, o);
-    let marked = |n: usize| {
-        let parts = documents
-            .iter()
-            .flat_map(|d| &d.pages)
-            .flat_map(|p| &p.parts);
-        parts.into_iter().any(|p| p.quotes.contains(&n))
-    };
-    // What a question is about comes first, and then the order of the calculation.
-    let main = document::main_fact(o);
-    let mut order: Vec<usize> = (0..o.evidence.len()).collect();
-    order.sort_by_key(|n| *n != main);
-    let facts = order
-        .into_iter()
-        .map(|n| (n, &o.evidence[n]))
-        .map(|(n, e)| Fact {
-            label: e.label,
-            value: e.value.clone(),
-            // An answer has no quote, only its value.
-            quote: if e.quote == e.value {
-                String::new()
-            } else {
-                e.quote.clone()
-            },
-            place: place(&e.file, e.page),
-            confirmed: e.confirmed,
-            mark: marked(n).then_some(n),
-        });
-    let facts = facts.collect();
-    let (label, date) = answer(o);
-    let count = date.and_then(|d| days(d, r.today));
-    Detail {
-        key: r.key(i),
-        title: o.full_title(),
-        other_party: o.other_party.clone(),
-        status: status_word(o.status),
-        meaning: match o.status {
-            Status::Ready if o.action == Action::Due => "You added this date yourself",
-            Status::Ready => "Confirmed by the document's own words",
-            Status::Check => "Compare it with the original before you rely on it",
-            Status::Answer => "Only you can settle this",
-        },
-        label,
-        date: date.map(weekday).unwrap_or_default(),
-        lasting: last_day(o).is_none(),
-        long: count.is_some_and(|d| d.abs() > 999),
-        count: count.map_or_else(String::new, |d| d.abs().to_string()),
-        unit: match count {
-            _ if last_day(o).is_none() => "days until it ends",
-            Some(1) => "day left",
-            Some(-1) => "day ago",
-            Some(d) if d < 0 => "days ago",
-            _ => "days left",
-        },
-        form: question::form(r, o, failed),
-        given: question::given(r, o),
-        // The page shows the answers themselves, with a way to change them.
-        notes: o
-            .notes
-            .iter()
-            .filter(|n| !n.starts_with(USES_ANSWER))
-            .cloned()
-            .collect(),
-        reminders: o
-            .reminders
-            .iter()
-            .map(|x| {
-                if x.act_now {
-                    "Act now".into()
-                } else {
-                    show(x.on)
-                }
-            })
-            .collect(),
-        confirmed: o.evidence.iter().all(|e| e.confirmed),
-        facts,
-        documents,
-    }
 }

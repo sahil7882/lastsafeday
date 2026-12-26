@@ -2,6 +2,8 @@
 //! so that the page can show how far it is and stop it.
 
 use super::App;
+use super::theme::Chosen;
+use super::view::{Top, weekday};
 use crate::facts::FactsFile;
 use crate::{ai, folder, scan};
 use anyhow::{Context, Result, ensure};
@@ -49,7 +51,7 @@ pub struct Progress {
 #[derive(Template)]
 #[template(path = "read.html")]
 struct Page {
-    folder: String,
+    top: Top,
     model: String,
     files: Vec<File>,
     progress: Option<Progress>,
@@ -189,7 +191,7 @@ pub fn link(app: &App, facts: Option<&FactsFile>) -> String {
     }
 }
 
-pub fn page(app: &App) -> Result<String> {
+pub fn page(app: &App, look: Chosen) -> Result<String> {
     let progress = app.reading.progress();
     let finished = progress.finished;
     let progress = Some(progress).filter(|p| p.running);
@@ -216,7 +218,12 @@ pub fn page(app: &App) -> Result<String> {
         },
     });
     Ok(Page {
-        folder: app.name(),
+        top: Top {
+            theme: look.name(),
+            folder: app.name(),
+            today: weekday((app.today)()),
+            ..Top::default()
+        },
         model: app.model.clone(),
         files: files.collect(),
         progress,

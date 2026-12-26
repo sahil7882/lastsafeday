@@ -1,0 +1,11 @@
+{%- macro shape(status) -%}
+<svg class="shape {{ status }}" viewBox="0 0 16 16" aria-hidden="true">
+{%- if status == "confirmed" -%}<circle cx="8" cy="8" r="7" class="full"/><path d="m5 8.2 2.1 2.1L11 6.2" class="tick"/>
+{%- else if status == "check" -%}<circle cx="8" cy="8" r="6" class="dash"/>
+{%- else -%}<circle cx="8" cy="8" r="7" class="full"/><path d="M6.4 6.3a1.7 1.7 0 1 1 2.3 1.6c-.5.2-.7.5-.7.9M8 11v.1" class="tick"/>
+{%- endif -%}
+</svg>
+{%- endmacro -%}
+{%- macro words(status) -%}
+{% if status == "confirmed" %}Confirmed{% else if status == "check" %}Check this date{% else %}Your answer is needed{% endif %}
+{%- endmacro -%}

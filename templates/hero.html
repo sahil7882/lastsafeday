@@ -1,0 +1,39 @@
+<section class="hero {{ h.status }}{% if h.lasting %} lasting{% endif %}{% if h.long %} long{% endif %}" aria-labelledby="title">
+<canvas id="horizon" aria-hidden="true"></canvas>
+<div id="beacons" aria-hidden="true"></div>
+<div class="readout">
+<h1 id="title">{{ h.title }}</h1>
+{% if !h.count.is_empty() %}
+<p class="count"><b>{{ h.count }}</b> <span>{{ h.unit }}</span></p>
+<p class="until"><span>{{ h.label }}</span> <strong>{{ h.date }}</strong></p>
+{% else %}
+<p class="asked{% if h.label.len() > 80 %} long{% endif %}">{{ h.label }}</p>
+{% if let Some(f) = h.form %}
+<form class="answer" method="post" action="{{ top.root }}result/{{ h.key }}/answer">
+{% if !f.problem.is_empty() %}<p class="problem" role="alert">{{ f.problem }}</p>{% endif %}
+{% if !f.choices.is_empty() %}
+<input type="hidden" name="fact" value="{{ f.fact }}">
+<div class="choices{% if f.choices.len() > 3 %} many{% endif %}">
+{% for c in f.choices %}<button name="value" value="{{ c.value }}"{% if let Some(n) = c.days %} data-days="{{ n }}"{% endif %}><b>{{ c.text }}</b>{% if !c.then.is_empty() %} <span>{{ c.then }}</span>{% endif %}</button>
+{% endfor %}
+</div>
+{% else if f.kind == Kind::Date %}
+<input type="hidden" name="fact" value="{{ f.fact }}">
+<div class="fields"><input type="date" name="value" value="{{ f.typed }}" aria-label="Date" required><button>Save</button></div>
+{% else if f.kind == Kind::Period %}
+<input type="hidden" name="fact" value="{{ f.fact }}">
+<div class="fields"><input type="number" name="value" value="{{ f.typed }}" min="1" max="9999" aria-label="How many" required>
+<select name="unit" aria-label="Unit">{% for (n, label) in [("days", "days"), ("business_days", "business days"), ("weeks", "weeks"), ("months", "months"), ("years", "years")] %}<option value="{{ n }}"{% if f.unit == *n %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+<button>Save</button></div>
+{% else if f.kind == Kind::AnyFact %}
+<div class="fields"><select name="fact" aria-label="What you know">{% for (n, label) in f.facts %}<option value="{{ n }}"{% if f.fact == *n %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+<input type="text" name="value" value="{{ f.typed }}" placeholder="2027-05-31 or 30 days" aria-label="Your answer" autocomplete="off" required><button>Save</button></div>
+{% else %}
+<p class="problem">No single answer settles this. If you know the date, save it by hand with <code>lastsafeday add</code></p>
+{% endif %}
+</form>
+{% endif %}
+{% endif %}
+{% if home %}<p class="why"><a href="result/{{ h.key }}">{% if h.count.is_empty() %}See the document{% else %}See why{% endif %}</a></p>{% endif %}
+</div>
+</section>

@@ -7,7 +7,7 @@ async function look() {
   try {
     p = await (await fetch("read/state")).json();
   } catch {
-    document.querySelector(".far").textContent = "The program isn't running anymore. Start it again to go on.";
+    document.querySelector(".progress").textContent = "The program isn't running anymore. Start it again to go on.";
     return;
   }
   if (p.finished) return location.assign("./");

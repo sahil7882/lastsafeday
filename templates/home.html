@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block class %}home{% endblock %}
+{% block content %}
+{% let home = true %}
+{% if let Some(h) = hero %}{% include "hero.html" %}{% endif %}
+<main id="main" class="{{ layout }}">
+<section class="card calendar" aria-labelledby="month">
+<header>
+<h2 id="month">{{ calendar.title }}</h2>
+<p><a rel="prev" class="button" href="./?month={{ calendar.earlier }}">Earlier</a> <a rel="next" class="button" href="./?month={{ calendar.later }}">Later</a></p>
+</header>
+<ul class="months" aria-label="Go to a month">
+<li><a href="./"{% if calendar.soon %} aria-current="date"{% endif %}>Now</a></li>
+{% for m in calendar.months %}<li><a href="./?month={{ m.address }}"{% if m.shown %} aria-current="date"{% endif %}{% if m.count == 0 %} class="none"{% endif %}>{{ m.name }}{% if !m.year.is_empty() %} <small>{{ m.year }}</small>{% endif %}{% if m.count > 0 %} <b>{{ m.count }}<span class="quiet"> deadline{% if m.count != 1 %}s{% endif %}</span></b>{% endif %}</a></li>
+{% endfor %}
+</ul>
+<table>
+<thead><tr>{% for d in ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] %}<th scope="col" abbr="{{ d }}"><span>{{ &d[..3] }}</span></th>{% endfor %}</tr></thead>
+<tbody>
+{% for w in calendar.weeks %}<tr>
+{% for d in w %}<td data-day="{{ d.from_today }}" class="{% if d.outside %}outside {% endif %}{% if d.today %}today {% endif %}{% if d.left %}left {% endif %}{% if !d.events.is_empty() %}busy{% endif %}">
+<span class="number"><span aria-hidden="true">{{ d.number }}{% if !d.month.is_empty() %} {{ d.month }}{% endif %}</span><span class="quiet">{{ d.name }}{% if d.today %}, today{% endif %}</span></span>
+{% for e in d.events %}<a class="event {% if e.confirmed %}confirmed{% else %}check{% endif %}" href="result/{{ e.key }}" data-days="{{ d.from_today }}"><b>{{ e.title }}</b> <span>{{ e.what }}{% if !e.confirmed %}, check this date{% endif %}</span></a>{% endfor %}
+{% for t in d.reminders %}<p class="reminder" title="Reminder: {{ t }}">Reminder: {{ t }}</p>{% endfor %}
+</td>
+{% endfor %}
+</tr>{% endfor %}
+</tbody>
+</table>
+<ul class="legend" aria-label="What the marks mean">
+<li><i class="event confirmed"></i> Confirmed by the document</li>
+<li><i class="event check"></i> Check this date yourself</li>
+<li><i class="time"></i> Time left until the next deadline</li>
+</ul>
+</section>
+{% if !soon.is_empty() %}
+<nav class="soon" aria-label="What to do soon">
+{% let groups = &soon %}
+{% include "groups.html" %}
+</nav>
+{% endif %}
+{% if !later.is_empty() %}
+<nav class="later" aria-label="What comes later">
+{% let groups = &later %}
+{% include "groups.html" %}
+</nav>
+{% endif %}
+</main>
+{% endblock %}

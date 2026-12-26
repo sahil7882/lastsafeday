@@ -108,6 +108,12 @@ impl Open {
         (to, page)
     }
 
+    /// Asks for a page as a browser that has this cookie.
+    fn get_with(&self, path: &str, cookie: &str) -> String {
+        let host = format!("{}\r\nCookie: {cookie}", self.host);
+        self.ask("GET", &format!("{}{path}", self.root), &host).1
+    }
+
     fn get(&self, path: &str) -> (u16, String) {
         self.ask("GET", &format!("{}{path}", self.root), &self.host)
     }
@@ -115,11 +121,15 @@ impl Open {
     /// The addresses of all results, in order.
     fn results(&self) -> Vec<String> {
         let page = self.get("").1;
-        let links = page.split("<a href=\"").skip(1);
-        let links = links.map(|l| l.split('"').next().unwrap().to_string());
-        links
-            .filter(|l| l.starts_with("result/") && !l.contains('#'))
-            .collect()
+        let links = page.split("<a class=\"row").skip(1);
+        let link = |l: &str| {
+            l.split("href=\"")
+                .nth(1)?
+                .split('"')
+                .next()
+                .map(String::from)
+        };
+        links.map(|l| link(l).unwrap()).collect()
     }
 }
 
@@ -155,7 +165,13 @@ fn a_result_is_shown_with_its_sentence_marked() {
     let open = Open::new(&files, Some(facts));
     let (code, page) = open.get("");
     assert_eq!(code, 200);
-    for part in ["Gym", "31 May 2027", "READY", "Coming up"] {
+    for part in [
+        "Gym",
+        "31 May 2027",
+        "hero confirmed",
+        "Later",
+        "Next 5 weeks",
+    ] {
         assert!(page.contains(part), "{page}");
     }
     let results = open.results();
@@ -164,7 +180,13 @@ fn a_result_is_shown_with_its_sentence_marked() {
     let marked = "Rules &#38; more\n<span id=\"q0\"></span><mark class=\"main\">The contract ends\non 31 May 2027</mark>. Pay on time.";
     assert!(page.contains(marked), "{page}");
     assert!(page.contains(&format!("{}#q0", results[0])), "{page}");
-    for asset in ["style.css", "script.js", "icon.svg", "grotesk.woff2"] {
+    for asset in [
+        "style.css",
+        "script.js",
+        "theme.js",
+        "icon.svg",
+        "grotesk.woff2",
+    ] {
         assert_eq!(open.get(asset).0, 200, "{asset}");
     }
 }
@@ -299,14 +321,17 @@ fn id_numbers_and_markup_never_reach_the_page() {
 fn changes_are_shown_when_the_page_loads_again() {
     let (files, facts) = contract();
     let open = Open::new(&files, Some(facts));
-    assert!(open.get("").1.contains("READY"));
+    assert!(open.get("").1.contains("hero confirmed"));
     std::fs::write(
         open.folder.join("a.txt"),
         "The contract ends on 30 June 2027.",
     )
     .unwrap();
     let page = open.get("").1;
-    assert!(page.contains("CHECK") && !page.contains("READY"), "{page}");
+    assert!(
+        page.contains("hero check") && !page.contains("hero confirmed"),
+        "{page}"
+    );
     std::fs::write(open.folder.join("facts.json"), "{").unwrap();
     assert!(open.get("").1.contains("follow the facts format"));
     std::fs::remove_file(open.folder.join("facts.json")).unwrap();
@@ -387,10 +412,10 @@ fn a_question_is_answered_and_taken_back() {
         "fact=start_date&value=2026-04-03",
     );
     assert!(
-        page.contains("Fri 3 Mar 2028") && page.contains("CHECK"),
+        page.contains("Fri 3 Mar 2028") && page.contains("hero check"),
         "{page}"
     );
-    assert!(!page.contains("READY"), "{page}");
+    assert!(!page.contains("hero confirmed"), "{page}");
     assert!(page.contains("You answered: start date"), "{page}");
     // The report and the calendar are the same as after an answer in the terminal.
     let read =
@@ -452,7 +477,7 @@ fn every_kind_of_question_has_its_own_field() {
     }
     let (_, page) = open.answer(&format!("{path}/answer"), "value=end_of_term");
     assert!(
-        page.contains("CHECK") && page.matches("You answered: ").count() >= 2,
+        page.contains("hero check") && page.matches("You answered: ").count() >= 2,
         "{page}"
     );
 }
@@ -473,7 +498,7 @@ fn a_question_in_the_words_of_the_ai_takes_any_fact() {
     assert_eq!(code, 422);
     let (_, page) = open.answer(&format!("{first}/answer"), "fact=end_date&value=2027-05-31");
     assert!(
-        page.contains("31 May 2027") && page.contains("CHECK"),
+        page.contains("31 May 2027") && page.contains("hero check"),
         "{page}"
     );
 }
@@ -548,7 +573,9 @@ fn documents_are_read_from_the_page() {
     assert!(open.get("read").1.contains("See your deadlines"));
     let page = open.get("").1;
     assert!(
-        page.contains("Read one") && page.contains("31 May 2027") && page.contains("READY"),
+        page.contains("Read one")
+            && page.contains("31 May 2027")
+            && page.contains("hero confirmed"),
         "{page}"
     );
     let report = std::fs::read_to_string(open.folder.join("lastsafeday/report.html")).unwrap();
@@ -616,4 +643,151 @@ fn problems_with_reading_are_explained() {
 
     let empty = Open::new(&[], None);
     assert!(empty.get("read").1.contains("Put PDF, Word or text files"));
+}
+
+/// The calendar cell of a day, up to the next one.
+fn cell<'a>(page: &'a str, day: &str) -> &'a str {
+    let table = &page[page.find("<tbody").unwrap()..];
+    let at = table
+        .find(day)
+        .unwrap_or_else(|| panic!("no {day}: {page}"));
+    let start = table[..at].rfind("<td").unwrap();
+    &table[start..start + table[start..].find("</td>").unwrap()]
+}
+
+#[test]
+fn the_calendar_starts_with_this_week_and_goes_to_any_month() {
+    let end = |file: &str, title: &str, value: &str, quote: &str| {
+        document(file, "contract", title, ("end_date", value, quote))
+    };
+    let facts = json!([
+        end(
+            "a.txt",
+            "Gym",
+            "2026-12-15",
+            "The contract ends on 15 December 2026"
+        ),
+        end(
+            "b.txt",
+            "Far",
+            "2031-05-02",
+            "The contract ends on 2 May 2031"
+        ),
+        end(
+            "c.txt",
+            "Unsure",
+            "2026-12-18",
+            "ends on 18 December 2026, maybe"
+        )
+    ]);
+    let files = [
+        ("a.txt", "The contract ends on 15 December 2026."),
+        ("b.txt", "The contract ends on 2 May 2031."),
+        ("c.txt", "Something else."),
+    ];
+    let open = Open::new(&files, Some(facts));
+    // Today is Thursday 10 December 2026.
+    let page = open.get("").1;
+    assert_eq!(page.matches("<td").count(), 35, "{page}");
+    assert!(
+        page.contains("Mon 7 Dec 2026") && !page.contains("Sun 6 Dec 2026"),
+        "{page}"
+    );
+    assert!(cell(&page, "Thu 10 Dec 2026").contains("today"));
+    // The time left goes from today to the next deadline.
+    for (day, left) in [
+        ("Wed 9 Dec", false),
+        ("Thu 10 Dec", true),
+        ("Tue 15 Dec", true),
+        ("Wed 16 Dec", false),
+    ] {
+        let cell = cell(&page, &format!("{day} 2026"));
+        assert_eq!(cell.contains("left "), left, "{day}: {cell}");
+    }
+    assert!(cell(&page, "Tue 15 Dec 2026").contains("event confirmed"));
+    assert!(cell(&page, "Fri 18 Dec 2026").contains("event check"));
+    // Far deadlines have a month to go to.
+    assert!(page.contains("./?month=2031-05"), "{page}");
+    let page = open.get("?month=2031-05").1;
+    assert!(
+        page.contains("May 2031") && cell(&page, "Fri 2 May 2031").contains("Far"),
+        "{page}"
+    );
+    assert!(
+        page.contains("./?month=2031-04") && page.contains("./?month=2031-06"),
+        "{page}"
+    );
+    // A month that makes no sense shows the start.
+    for bad in ["9999-99", "x", "", "%3Cscript%3E"] {
+        let (code, page) = open.get(&format!("?month={bad}"));
+        assert!(
+            code == 200 && page.contains("Next 5 weeks") && !page.contains("<script>"),
+            "{bad}: {page}"
+        );
+    }
+}
+
+#[test]
+fn the_page_is_arranged_by_how_much_is_urgent() {
+    let end = |i: usize, value: &str| {
+        let quote = format!("ends on {value}");
+        document(
+            "a.txt",
+            "contract",
+            &format!("C{i}"),
+            ("end_date", value, &quote),
+        )
+    };
+    for (soon, later, layout) in [
+        (0, 1, "alone"),
+        (6, 5, "even"),
+        (20, 4, "crowded"),
+        (12, 30, "even"),
+    ] {
+        let mut all: Vec<Value> = (0..soon).map(|i| end(i, "2026-12-20")).collect();
+        all.extend((0..later).map(|i| end(100 + i, "2028-01-01")));
+        for (i, d) in all.iter_mut().enumerate() {
+            d["facts"][0]["obligation_id"] = json!(format!("a{i}"));
+        }
+        let open = Open::new(&[("a.txt", "x")], Some(json!(all)));
+        let page = open.get("").1;
+        assert!(
+            page.contains(&format!("<main id=\"main\" class=\"{layout}\"")),
+            "{soon}: {page}"
+        );
+        assert_eq!(page.contains("What to do soon"), soon > 0);
+        assert!(page.contains("What comes later"));
+        assert_eq!(open.results().len(), soon + later);
+    }
+}
+
+#[test]
+fn light_or_dark_is_the_choice_of_the_user() {
+    let (files, facts) = contract();
+    let open = Open::new(&files, Some(facts));
+    let own = format!("http://{}", open.host);
+    // Without a choice, the system decides.
+    let page = open.get("").1;
+    assert!(!page.contains("data-theme"), "{page}");
+    assert!(
+        page.contains("Use dark mode") && page.contains("Use light mode"),
+        "{page}"
+    );
+    let (code, reply) = open.post("theme", "theme=dark", &own);
+    assert_eq!(code, 303);
+    let cookie = "set-cookie: lastsafeday-theme=dark; Path=/; Max-Age=31536000; SameSite=Strict";
+    assert!(reply.contains(cookie), "{reply}");
+    let result = open.results()[0].clone();
+    for path in ["", "read", result.as_str()] {
+        let page = open.get_with(path, "lastsafeday-theme=dark");
+        assert!(
+            page.contains("<html lang=\"en\" data-theme=\"dark\">"),
+            "{path}: {page}"
+        );
+    }
+    assert_eq!(open.post("theme", "theme=pink", &own).0, 422);
+    assert_eq!(
+        open.post("theme", "theme=dark", "https://evil.example").0,
+        404
+    );
 }
