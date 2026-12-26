@@ -32,7 +32,7 @@ struct Page {
     cards: Vec<Card>,
 }
 
-fn days_left(o: &Outcome, today: Date) -> String {
+pub(crate) fn days_left(o: &Outcome, today: Date) -> String {
     let Some(d) = o.date.filter(|_| o.status != Status::Answer) else {
         return String::new();
     };

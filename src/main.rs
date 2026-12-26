@@ -1,11 +1,12 @@
 #![expect(clippy::print_stdout, reason = "this is a command-line program")]
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use clap::{Parser, Subcommand};
 use jiff::civil::Date;
 use lastsafeday::answers::{self, Answer};
 use lastsafeday::facts::{FactType, FactsFile};
-use lastsafeday::{added, ai, check, dates::show, demo, output, read, redact, scan};
+use lastsafeday::folder::{self, quietly, save_facts};
+use lastsafeday::{added, ai, check, dates::show, demo, output, read, scan, web};
 use std::path::{Path, PathBuf};
 
 /// Finds the last safe day to act in your paperwork.
@@ -41,6 +42,19 @@ enum Command {
     Check {
         /// The facts file. The documents must be in the same folder or below it.
         facts: PathBuf,
+        /// Use this date as today (YYYY-MM-DD).
+        #[arg(long)]
+        today: Option<Date>,
+    },
+    /// Show the results in the browser, next to the documents they come from.
+    ///
+    /// Only this computer can open the page, until you stop the program with Ctrl+C.
+    Open {
+        #[arg(default_value = ".")]
+        folder: PathBuf,
+        /// Only print the address.
+        #[arg(long)]
+        no_browser: bool,
         /// Use this date as today (YYYY-MM-DD).
         #[arg(long)]
         today: Option<Date>,
@@ -114,7 +128,7 @@ fn main() -> Result<()> {
                 println!("Saved. The date will be in the report the next time you run a check.");
                 return Ok(());
             }
-            finish(&folder, vec![], today)
+            finish(&folder, &folder::results(&folder, None, &[], today)?, today)
         }
         Command::Scan {
             folder,
@@ -157,6 +171,21 @@ fn main() -> Result<()> {
             answers::save(&folder, Answer::new(file, id, fact, &value.join(" "))?)?;
             run_check(&path, now(today))
         }
+        Command::Open {
+            folder,
+            no_browser,
+            today,
+        } => {
+            anyhow::ensure!(folder.is_dir(), "{} isn't a folder", folder.display());
+            // Asked for each page, because the program can run past midnight.
+            let today = Box::new(move || now(today));
+            web::serve(folder, today, |address| {
+                println!("Your deadlines: {address}\nPress Ctrl+C to stop.");
+                if !no_browser && web::browse(address).is_err() {
+                    println!("The browser didn't open. Copy the address into it.");
+                }
+            })
+        }
         Command::Text { files } => {
             print_text(&files);
             Ok(())
@@ -172,22 +201,12 @@ fn main() -> Result<()> {
     }
 }
 
-/// Also removes ID numbers from the file.
 fn load_facts(path: &Path) -> Result<FactsFile> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("can't read {}", path.display()))?;
-    let mut facts = serde_json::from_str(&text)
-        .with_context(|| format!("{} doesn't follow the facts format", path.display()))?;
-    if redact::facts(&mut facts) {
-        save_facts(path, &facts)?;
+    let (facts, changed) = folder::load_facts(path)?;
+    if changed {
         println!("Removed ID numbers from {}.\n", path.display());
     }
     Ok(facts)
-}
-
-fn save_facts(path: &Path, facts: &FactsFile) -> Result<()> {
-    std::fs::write(path, serde_json::to_string_pretty(facts)?)
-        .with_context(|| format!("can't write {}", path.display()))
 }
 
 /// The document that an answer belongs to.
@@ -212,8 +231,11 @@ fn run_check(path: &Path, today: Date) -> Result<()> {
     let facts = load_facts(path)?;
     let folder = folder_of(path);
     let answers = answers::load(folder)?;
-    let outcomes = quietly(|| check::run(&facts, &answers, &|f| read::read(folder, f), today));
-    finish(folder, outcomes, today)?;
+    finish(
+        folder,
+        &folder::results(folder, Some(&facts), &answers, today)?,
+        today,
+    )?;
     let known = check::obligations(&facts);
     for a in &answers {
         if !known
@@ -249,23 +271,9 @@ fn folder_of(path: &Path) -> &Path {
         .unwrap_or(Path::new("."))
 }
 
-/// Damaged files are reported in the results, not as a crash message.
-fn quietly<T>(f: impl FnOnce() -> T) -> T {
-    std::panic::set_hook(Box::new(|_| {}));
-    let result = f();
-    let _ = std::panic::take_hook();
-    result
-}
-
-fn finish(folder: &Path, mut outcomes: Vec<check::Outcome>, today: Date) -> Result<()> {
-    outcomes.extend(
-        added::load(folder)?
-            .iter()
-            .map(|a| added::outcome(a, today)),
-    );
-    outcomes.sort_by_key(|o| (o.date.is_none(), o.date));
-    let out = output::write_all(folder, &outcomes, today)?;
-    print!("{}", output::summary(&outcomes, folder));
+fn finish(folder: &Path, outcomes: &[check::Outcome], today: Date) -> Result<()> {
+    let out = output::write_all(folder, outcomes, today)?;
+    print!("{}", output::summary(outcomes, folder));
     println!("\nReport: {}", out.join("report.html").display());
     Ok(())
 }

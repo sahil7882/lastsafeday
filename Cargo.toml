@@ -14,11 +14,14 @@ publish = false
 [dependencies]
 anyhow = "1"
 askama = "0.16"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.23"
 chrono = { version = "0.4", default-features = false }
 clap = { version = "4", features = ["derive"] }
+getrandom = "0.4"
 icalendar = "0.17"
 jiff = { version = "1", features = ["serde"] }
+open = "5"
 pdf_oxide = "0.3"
 quick-xml = "0.42"
 regex = "1"

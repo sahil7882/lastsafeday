@@ -32,57 +32,69 @@ impl Text {
 
     /// Every place the quote appears as whole words.
     pub fn find(&self, quote: &str) -> Vec<Range<usize>> {
-        let (needle, _) = canonical(&tidy(quote));
-        let (hay, at) = canonical(&self.clean);
-        if needle.is_empty() {
-            return vec![];
-        }
-        hay.windows(needle.len())
-            .enumerate()
-            .filter(|(_, w)| *w == needle)
-            .map(|(i, _)| {
-                let last = at[i + needle.len() - 1];
-                let len = self.clean[last..].chars().next().map_or(0, char::len_utf8);
-                at[i]..last + len
-            })
-            .filter(|r| self.whole_words(r))
-            .collect()
+        find(&self.clean, quote)
     }
+}
 
-    fn whole_words(&self, r: &Range<usize>) -> bool {
-        let mut before = self.clean[..r.start].chars().rev();
-        let mut after = self.clean[r.end..].chars();
-        let first = self.clean[r.clone()].chars().next().unwrap_or(' ');
-        let last = self.clean[r.clone()].chars().next_back().unwrap_or(' ');
-        let joined = |edge: char, a: Option<char>, b: Option<char>| match a {
-            Some(a) if a.is_alphanumeric() => edge.is_alphanumeric(),
-            // "5 years" must not match inside "1.5 years" or "1/5 years".
-            Some('.' | ',' | '/' | '-') => {
-                edge.is_ascii_digit() && b.is_some_and(|b| b.is_ascii_digit())
-            }
-            _ => false,
-        };
-        !joined(first, before.next(), before.next()) && !joined(last, after.next(), after.next())
+/// Every place the quote appears in a text as whole words. The text doesn't have
+/// to be tidy, so this also finds quotes in a document's own lines.
+pub fn find(text: &str, quote: &str) -> Vec<Range<usize>> {
+    let (needle, _) = canonical(&tidy(quote));
+    let (hay, at) = canonical(text);
+    if needle.is_empty() {
+        return vec![];
     }
+    hay.windows(needle.len())
+        .enumerate()
+        .filter(|(_, w)| *w == needle)
+        .map(|(i, _)| {
+            let last = at[i + needle.len() - 1];
+            let len = text[last..].chars().next().map_or(0, char::len_utf8);
+            at[i]..last + len
+        })
+        .filter(|r| whole_words(text, r))
+        .collect()
+}
+
+fn whole_words(text: &str, r: &Range<usize>) -> bool {
+    let mut before = text[..r.start].chars().rev();
+    let mut after = text[r.end..].chars();
+    let first = text[r.clone()].chars().next().unwrap_or(' ');
+    let last = text[r.clone()].chars().next_back().unwrap_or(' ');
+    let joined = |edge: char, a: Option<char>, b: Option<char>| match a {
+        Some(a) if a.is_alphanumeric() => edge.is_alphanumeric(),
+        // "5 years" must not match inside "1.5 years" or "1/5 years".
+        Some('.' | ',' | '/' | '-') => {
+            edge.is_ascii_digit() && b.is_some_and(|b| b.is_ascii_digit())
+        }
+        _ => false,
+    };
+    !joined(first, before.next(), before.next()) && !joined(last, after.next(), after.next())
+}
+
+/// Typographic characters as plain ones, or None if it is one already.
+fn plain(c: char) -> Option<&'static str> {
+    Some(match c {
+        '\u{ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}' | '\r' => "",
+        '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}' | '\u{2032}' | '`' | '\u{b4}' => "'",
+        '\u{201c}'..='\u{201f}' | '\u{2033}' | '\u{ab}' | '\u{bb}' => "\"",
+        '\u{2010}'..='\u{2015}' | '\u{2212}' => "-",
+        '\u{fb00}' => "ff",
+        '\u{fb01}' => "fi",
+        '\u{fb02}' => "fl",
+        '\u{fb03}' => "ffi",
+        '\u{fb04}' => "ffl",
+        '\u{fb05}' | '\u{fb06}' => "st",
+        _ => return None,
+    })
 }
 
 fn tidy(s: &str) -> String {
     let mut chars = String::with_capacity(s.len());
     for c in s.chars() {
-        match c {
-            '\u{ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}' | '\r' => {}
-            '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}' | '\u{2032}' | '`' | '\u{b4}' => {
-                chars.push('\'')
-            }
-            '\u{201c}'..='\u{201f}' | '\u{2033}' | '\u{ab}' | '\u{bb}' => chars.push('"'),
-            '\u{2010}'..='\u{2015}' | '\u{2212}' => chars.push('-'),
-            '\u{fb00}' => chars.push_str("ff"),
-            '\u{fb01}' => chars.push_str("fi"),
-            '\u{fb02}' => chars.push_str("fl"),
-            '\u{fb03}' => chars.push_str("ffi"),
-            '\u{fb04}' => chars.push_str("ffl"),
-            '\u{fb05}' | '\u{fb06}' => chars.push_str("st"),
-            _ => chars.push(c),
+        match plain(c) {
+            Some(p) => chars.push_str(p),
+            None => chars.push(c),
         }
     }
     let mut out = String::with_capacity(chars.len());
@@ -113,7 +125,12 @@ fn tidy(s: &str) -> String {
 fn canonical(s: &str) -> (Vec<char>, Vec<usize>) {
     let (mut out, mut at) = (Vec::new(), Vec::new());
     let mut gap: Option<(char, usize)> = None;
-    for (i, c) in s.char_indices() {
+    let characters = s.char_indices().flat_map(|(i, c)| {
+        let same = plain(c).is_none().then_some(c);
+        let plain = plain(c).unwrap_or_default().chars();
+        same.into_iter().chain(plain).map(move |c| (i, c))
+    });
+    for (i, c) in characters {
         match c {
             '-' => gap = Some(('-', i)),
             c if c.is_whitespace() => gap = gap.or(Some((' ', i))),
@@ -157,6 +174,23 @@ mod tests {
         assert!(found("a \u{fb01}xed term", "fixed term"));
         assert!(!found("60 days' notice", "60 days' written notice"));
         assert!(!found("anything", " "));
+    }
+
+    #[test]
+    fn quotes_are_found_in_untidy_text() {
+        let raw = "You may give 60 days\u{2019} writ-\n   ten  notice.\r\nA \u{fb01}xed term.";
+        let at = |quote: &str| {
+            find(raw, quote)
+                .into_iter()
+                .map(|r| &raw[r])
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            at("60 days' written notice"),
+            ["60 days\u{2019} writ-\n   ten  notice"]
+        );
+        assert_eq!(at("fixed term"), ["\u{fb01}xed term"]);
+        assert!(at("0 days").is_empty());
     }
 
     #[test]
