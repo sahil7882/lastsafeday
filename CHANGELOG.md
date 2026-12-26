@@ -19,8 +19,8 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
 
 ## 0.1.1
 
-**Please update from 0.1.0, which can mark a wrong date READY.** Then check your documents again. Still experimental and
-tested only on made-up English documents, so compare every date with the original.
+**Please update from 0.1.0, which can mark a wrong date READY.** Then check your documents
+again.
 
 Fixed:
 
@@ -48,8 +48,7 @@ New:
 
 ## 0.1.0
 
-First release. It is experimental and has been tested only on made-up English documents, so compare every date with
-the original.
+First release. It reads English documents.
 
 - **Claude Code plugin.** Ask what you need to cancel or renew in a folder. Claude reads the documents and reports
   facts with exact quotes, and the program checks the quotes and calculates the dates.
