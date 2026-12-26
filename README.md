@@ -6,9 +6,12 @@
 Finds the last safe day to act in your paperwork: when to cancel a contract before it renews, when a warranty
 ends, when a passport expires. Every date comes with the sentence it was based on.
 
-**Language:** English documents for now. More languages are planned.
+![The start page: 7 days left to cancel the gym contract, a calendar of the next five weeks with the deadlines in it, and a list of everything there is to do](docs/images/open.png)
 
-![Report with a gym contract to cancel by 30 December 2026, a laptop warranty, and a phone contract whose date needs an answer](docs/images/report.png)
+*Your deadlines in the browser, with the made-up documents of the demo. This page isn't in version 0.1.1 yet. See
+[Install](#install).*
+
+**Language:** English documents for now. More languages are planned.
 
 ## How it works
 
@@ -27,12 +30,24 @@ An AI is good at reading a contract and bad at being trusted with a date. So the
 You get a report, a calendar file with reminders, and a draft letter for each READY contract that you can end by giving
 notice. Nothing is ever sent for you.
 
-There are three ways to use it: with [Claude Code](#use-it-with-claude-code), with
-[a model on your computer](#use-it-with-a-model-on-your-computer), or [without an AI](#use-it-without-an-ai).
+It reads PDF, Word (`.docx`) and text files (`.txt`, `.md`), and photos and scans. Dates from photos and scans are never
+READY.
 
 ## Install
 
-Download the file for your system from the [releases page](https://github.com/sahil7882/lastsafeday/releases):
+There are two ways, and they don't give you the same version:
+
+| | Version | What you need |
+|---|---|---|
+| [Download](#download) | 0.1.1, the latest release | Nothing else |
+| [Build it](#build-it) | The newest one, with everything on this page | Rust, and a few minutes |
+
+Only the newest version has the page in the browser. Its calendar file also has the last day to give notice for contracts
+without a fixed end. The [changelog](CHANGELOG.md) lists every change under "Unreleased".
+
+### Download
+
+Take the file for your system from the [releases page](https://github.com/sahil7882/lastsafeday/releases):
 
 | System | File |
 |---|---|
@@ -45,11 +60,31 @@ Unpack it, and move the program to a folder on your `PATH`. It isn't signed, so 
 first time. To check that a file was built from this repository, use the [GitHub CLI](https://cli.github.com):
 `gh attestation verify FILE --repo sahil7882/lastsafeday`.
 
-If you have [Rust](https://rustup.rs), you can build it instead. That takes a few minutes:
+### Build it
+
+With [Rust](https://rustup.rs):
 
 ```bash
 cargo install --locked --git https://github.com/sahil7882/lastsafeday
 ```
+
+## Try it first
+
+See it work on ten made-up cases, with no AI and no documents of your own:
+
+```bash
+lastsafeday demo
+```
+
+It writes the samples and their results to `lastsafeday-demo/` in the current folder. [`examples/`](examples) has the same
+documents, and the answers they should give. To see them in the browser as in the picture above, with the newest version:
+
+```bash
+lastsafeday open lastsafeday-demo --today 2026-12-23
+```
+
+Then use it with your own documents: with [Claude Code](#use-it-with-claude-code), or with
+[a model on your computer](#use-it-with-a-model-on-your-computer).
 
 ## Use it with Claude Code
 
@@ -77,24 +112,22 @@ ollama pull qwen3.5:4b
 lastsafeday scan ~/Documents/contracts
 ```
 
+To read the documents again, add `--replace`. To try another model, add `--model NAME`. Photos and scans need a model that
+can see pictures, as this one can. HEIC photos have to be saved as JPEG first. If it isn't clear which contract a letter
+changes, `scan` asks.
+
 Small models make more mistakes than Claude, so expect more CHECK and ANSWER. In our test with `qwen3.5:4b` on the
 ten made-up cases in [`examples/`](examples), 8 of 11 deadlines were as expected and no wrong date was READY. One
 result was a wrong date marked CHECK: the model followed a false note planted in the document. Reading took about 20
 seconds for each document on a laptop with a 4 GB graphics card.
 
-It writes `facts.json` to the folder. To read the documents again, add `--replace`. To try another model, add
-`--model NAME`. `scan` reads photos and scanned PDFs if the model can, but never marks them READY. It can't
-read HEIC photos. If it isn't clear which contract a letter changes, it asks.
-
 ## See the results in the browser
 
-> Not in a release yet. Build it from source as shown under [Install](#install).
+Not in version 0.1.1 yet. [Build the newest version](#build-it) to use it.
 
 ```bash
 lastsafeday open ~/Documents/contracts
 ```
-
-![The start page: 7 days left to cancel the gym contract, a calendar of the next five weeks with the deadlines in it, and a list of everything there is to do](docs/images/open.png)
 
 The page uses plain words for the three results:
 
@@ -117,37 +150,53 @@ What you can do there:
 
 Only your computer can open the page, and it closes when you press Ctrl+C.
 
-## Use it without an AI
+## Answer a question
 
-See it work on ten made-up cases, with no AI and no documents of your own:
+When a result is ANSWER, the program prints the command to answer it. You can try it in the demo:
 
 ```bash
-lastsafeday demo
+lastsafeday answer phone start_date 2026-04-03 --folder lastsafeday-demo
 ```
 
-It writes the samples and a report to `lastsafeday-demo/` in the current folder. [`examples/`](examples) has the
-same documents, and the answers they should give.
+It keeps your answer and checks again. A result that uses your answer is never READY, because the document doesn't
+confirm it.
 
-When a result is ANSWER, the program prints the command to answer it. For example:
+## Add a date by hand
 
-```bash
-lastsafeday answer phone start_date 2026-04-03
-lastsafeday answer car notice_period 30 days
-```
-
-It keeps your answer in `lastsafeday/answers.json` and checks again. A result that uses your answer is never READY,
-because the document doesn't confirm it.
-
-Add a date by hand:
+For something without a document:
 
 ```bash
-lastsafeday add "Passport" 2031-05-02
+lastsafeday add "Passport" 2031-05-02 --folder ~/Documents/contracts
 ```
 
 The same name again replaces the date. Leave ID numbers out of the name, because the report and the calendar file show
 it.
 
-Or check a facts file. Put this next to a `gym.txt` that says *"The membership begins on 1 March 2026 for a term
+## The files it writes
+
+Everything stays in the folder with your documents:
+
+| File | What it is |
+|---|---|
+| `facts.json` | What the AI reported, with the quotes |
+| `lastsafeday/report.html` | The results, each with its quotes |
+| `lastsafeday/deadlines.ics` | Deadlines and reminders for your calendar app |
+| `lastsafeday/letters/` | Draft letters. It never overwrites one, so you can edit them |
+| `lastsafeday/answers.json`, `added.json` | Your answers, and the dates you added |
+| `lastsafeday/facts-before.json` | The facts from before you last read the documents in the page |
+
+This is one result in `report.html`. Under the date are the sentences it comes from:
+
+![One result in the report: cancel the gym contract by 30 December 2026, with the quotes for the notice period, the length, the start date and the renewal, and the page each one is on](docs/images/report.png)
+
+Reminders come 30 and 7 days before a deadline. A passport gets one 9 months before instead, because many countries want
+it to be valid for another 6 months. Import the calendar file again after a change.
+
+Not in the calendar file: questions without an answer, dates that have passed, and contracts that you can end on any day.
+
+## Check your own facts file
+
+Any AI or script can write the facts, and you can write them yourself. Put this next to a `gym.txt` that says *"The membership begins on 1 March 2026 for a term
 of 12 months. You may cancel by giving 60 days' notice before the end of the term."*
 
 ```json
@@ -174,26 +223,6 @@ Report: ./lastsafeday/report.html
 
 Quotes must match the document. `lastsafeday text gym.txt` prints the text the program sees, so you can copy them.
 
-It reads PDF, Word (`.docx`) and text files. Dates from photos and scans are always CHECK.
-
-## The files it writes
-
-Everything stays in the folder with your documents:
-
-| File | What it is |
-|---|---|
-| `facts.json` | What the AI reported, with the quotes |
-| `lastsafeday/report.html` | The results, each with its quotes |
-| `lastsafeday/deadlines.ics` | Deadlines and reminders for your calendar app |
-| `lastsafeday/letters/` | Draft letters. It never overwrites one, so you can edit them |
-| `lastsafeday/answers.json`, `added.json` | Your answers, and the dates you added |
-| `lastsafeday/facts-before.json` | The facts from before you last read the documents in the page |
-
-Reminders come 30 and 7 days before a deadline. A passport gets one 9 months before instead, because many countries want
-it to be valid for another 6 months. Import the calendar file again after a change.
-
-Not in the calendar file: questions without an answer, dates that have passed, and contracts that you can end on any day.
-
 ## Privacy
 
 - The program works on your computer. It connects only to Ollama on the same computer, when it reads documents. It refuses
@@ -207,7 +236,7 @@ Not in the calendar file: questions without an answer, dates that have passed, a
 ## Limits
 
 - It has been tested only on made-up documents.
-- Only English is supported for now. Dates from documents in other languages are never READY.
+- Dates from documents that aren't in English are never READY.
 - It isn't legal advice, and it doesn't know your local consumer law or public holidays.
 - It can be wrong. Before you rely on a date, read the quote next to it.
 
