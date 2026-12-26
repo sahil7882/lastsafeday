@@ -1,4 +1,4 @@
-/* Daylight. A calm page in the system's light or dark mode, and one dark card
+/* Daylight. A calm page, light or dark, and one dark card
    whose horizon is lit from today until the last safe day.
    Amber always means time that is left, or the words that prove it.
    Blue always means that the user's answer is needed. */
@@ -26,6 +26,8 @@
   --edge: 32px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
+[data-theme="light"] { color-scheme: light; }
+[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; margin: 0; scrollbar-width: thin; }
 html { background: var(--page); color: var(--text); font: 400 15px/24px "Martian Grotesk", system-ui, sans-serif; font-stretch: 95%; }
 body { max-width: 1440px; margin: 0 auto; padding: 0 var(--edge); }
@@ -55,11 +57,20 @@ p, li, h1, h2, h3, code, .text { overflow-wrap: anywhere; }
 .shape.question .full { fill: var(--signal); }
 .shape.question .tick { stroke: var(--card); }
 
-.top { display: flex; align-items: center; gap: 8px 24px; padding: 16px 0; }
+.top { display: flex; align-items: center; gap: 8px 12px; padding: 16px 0; }
 .brand { font-size: 18px; font-weight: 500; }
 .brand a, .path a { text-decoration: none; }
-.where { margin-left: auto; font-size: 14px; color: var(--muted); }
+.where { margin: 0 12px 0 auto; font-size: 14px; color: var(--muted); }
 .where span { margin-left: 16px; color: var(--second); }
+/* One button, for the mode that isn't on. */
+.theme .button { width: 42px; padding: 8px 0; line-height: 0; text-align: center; }
+.theme svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.theme [value="light"], [data-theme="dark"] .theme [value="dark"] { display: none; }
+[data-theme="dark"] .theme [value="light"] { display: inline-block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .theme [value="dark"] { display: none; }
+  :root:not([data-theme]) .theme [value="light"] { display: inline-block; }
+}
 .foot { padding: 32px 0; font-size: 13px; color: var(--muted); }
 
 /* The card with the horizon is always night */
@@ -246,7 +257,7 @@ progress::-moz-progress-bar { background: var(--sun); }
   :root { --edge: 12px; }
   .top { flex-wrap: wrap; }
   .where { order: 3; width: 100%; margin: 0; }
-  .top .button { margin-left: auto; }
+  .top .theme { margin-left: auto; }
   .readout { width: auto; padding: 20px 20px 112px; }
   #beacons a span { display: none; }
   .home main { gap: 16px; margin-top: 16px; }

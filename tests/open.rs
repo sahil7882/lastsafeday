@@ -108,6 +108,12 @@ impl Open {
         (to, page)
     }
 
+    /// Asks for a page as a browser that has this cookie.
+    fn get_with(&self, path: &str, cookie: &str) -> String {
+        let host = format!("{}\r\nCookie: {cookie}", self.host);
+        self.ask("GET", &format!("{}{path}", self.root), &host).1
+    }
+
     fn get(&self, path: &str) -> (u16, String) {
         self.ask("GET", &format!("{}{path}", self.root), &self.host)
     }
@@ -174,7 +180,13 @@ fn a_result_is_shown_with_its_sentence_marked() {
     let marked = "Rules &#38; more\n<span id=\"q0\"></span><mark class=\"main\">The contract ends\non 31 May 2027</mark>. Pay on time.";
     assert!(page.contains(marked), "{page}");
     assert!(page.contains(&format!("{}#q0", results[0])), "{page}");
-    for asset in ["style.css", "script.js", "icon.svg", "grotesk.woff2"] {
+    for asset in [
+        "style.css",
+        "script.js",
+        "theme.js",
+        "icon.svg",
+        "grotesk.woff2",
+    ] {
         assert_eq!(open.get(asset).0, 200, "{asset}");
     }
 }
@@ -747,4 +759,35 @@ fn the_page_is_arranged_by_how_much_is_urgent() {
         assert!(page.contains("What comes later"));
         assert_eq!(open.results().len(), soon + later);
     }
+}
+
+#[test]
+fn light_or_dark_is_the_choice_of_the_user() {
+    let (files, facts) = contract();
+    let open = Open::new(&files, Some(facts));
+    let own = format!("http://{}", open.host);
+    // Without a choice, the system decides.
+    let page = open.get("").1;
+    assert!(!page.contains("data-theme"), "{page}");
+    assert!(
+        page.contains("Use dark mode") && page.contains("Use light mode"),
+        "{page}"
+    );
+    let (code, reply) = open.post("theme", "theme=dark", &own);
+    assert_eq!(code, 303);
+    let cookie = "set-cookie: lastsafeday-theme=dark; Path=/; Max-Age=31536000; SameSite=Strict";
+    assert!(reply.contains(cookie), "{reply}");
+    let result = open.results()[0].clone();
+    for path in ["", "read", result.as_str()] {
+        let page = open.get_with(path, "lastsafeday-theme=dark");
+        assert!(
+            page.contains("<html lang=\"en\" data-theme=\"dark\">"),
+            "{path}: {page}"
+        );
+    }
+    assert_eq!(open.post("theme", "theme=pink", &own).0, 422);
+    assert_eq!(
+        open.post("theme", "theme=dark", "https://evil.example").0,
+        404
+    );
 }

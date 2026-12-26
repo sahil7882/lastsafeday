@@ -3,6 +3,7 @@
 use super::calendar::{self, Calendar};
 use super::document::{self, Shown};
 use super::question::{self, Form, Given, Kind, Sent};
+use super::theme::Chosen;
 use super::{App, Results, reading};
 use crate::check::{Action, Outcome, Status, USES_ANSWER};
 use crate::dates::show;
@@ -12,13 +13,16 @@ use askama::Template;
 use jiff::civil::Date;
 
 /// What every page has at its top.
-struct Top {
+#[derive(Default)]
+pub struct Top {
     /// The way back to the start of the page's address.
-    root: &'static str,
-    folder: String,
-    today: String,
+    pub root: &'static str,
+    /// "light", "dark", or empty for the system's mode.
+    pub theme: &'static str,
+    pub folder: String,
+    pub today: String,
     /// The words of the link to the page that reads documents.
-    reading: String,
+    pub reading: String,
 }
 
 /// One deadline in the list.
@@ -134,9 +138,10 @@ fn class(s: Status) -> &'static str {
     }
 }
 
-fn top(app: &App, r: &Results, root: &'static str) -> Top {
+fn top(app: &App, look: Chosen, r: &Results, root: &'static str) -> Top {
     Top {
         root,
+        theme: look.name(),
         folder: app.name(),
         today: weekday(r.today),
         reading: reading::link(app, r.facts.as_ref()),
@@ -144,8 +149,8 @@ fn top(app: &App, r: &Results, root: &'static str) -> Top {
 }
 
 /// The start: what comes next, the calendar and everything there is to do.
-pub fn home(app: &App, r: &Results, month: Option<&str>) -> Result<String> {
-    let top = top(app, r, "");
+pub fn home(app: &App, look: Chosen, r: &Results, month: Option<&str>) -> Result<String> {
+    let top = top(app, look, r, "");
     if r.outcomes.is_empty() {
         let read = r.facts.is_some();
         return Ok(Message {
@@ -191,7 +196,13 @@ fn layout(soon: usize, later: usize) -> &'static str {
 }
 
 /// `failed` is an answer that couldn't be saved, and why.
-pub fn result(app: &App, r: &Results, i: usize, failed: Option<(&Sent, String)>) -> Result<String> {
+pub fn result(
+    app: &App,
+    look: Chosen,
+    r: &Results,
+    i: usize,
+    failed: Option<(&Sent, String)>,
+) -> Result<String> {
     let o = &r.outcomes[i];
     let documents = document::show(r, o);
     let marked = |n: usize| {
@@ -226,7 +237,12 @@ pub fn result(app: &App, r: &Results, i: usize, failed: Option<(&Sent, String)>)
     let neighbour = |n: Option<usize>| n.and_then(|n| line.get(n)).map(|x| r.key(*x));
     Ok(ResultPage {
         // The page after a failed answer has a longer address.
-        top: top(app, r, if failed.is_some() { "../../" } else { "../" }),
+        top: top(
+            app,
+            look,
+            r,
+            if failed.is_some() { "../../" } else { "../" },
+        ),
         hero: hero(r, i, failed),
         groups: groups(r, sorted, Some(i)),
         earlier: neighbour(at.checked_sub(1)),
@@ -260,12 +276,10 @@ pub fn result(app: &App, r: &Results, i: usize, failed: Option<(&Sent, String)>)
 }
 
 /// The page when the results can't be calculated.
-pub fn problem(why: &str) -> Result<String> {
+pub fn problem(look: Chosen, why: &str) -> Result<String> {
     let top = Top {
-        root: "",
-        folder: String::new(),
-        today: String::new(),
-        reading: String::new(),
+        theme: look.name(),
+        ..Top::default()
     };
     Ok(Message {
         top,
@@ -401,7 +415,7 @@ pub fn days(date: Date, today: Date) -> Option<i64> {
 }
 
 /// "Wed 30 Dec 2026": people plan by the day of the week.
-fn weekday(d: Date) -> String {
+pub fn weekday(d: Date) -> String {
     format!("{} {}", d.strftime("%a"), show(d))
 }
 

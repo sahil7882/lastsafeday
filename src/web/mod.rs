@@ -9,6 +9,7 @@ mod calendar;
 mod document;
 mod question;
 mod reading;
+mod theme;
 mod view;
 
 use crate::answers::{self, Answer};
@@ -29,6 +30,7 @@ use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
+use theme::{Chosen, Theme};
 
 const STYLE: &str = include_str!("style.css");
 /// The horizon with the last light.
@@ -37,6 +39,7 @@ const ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 3
 const GROTESK: &[u8] = include_bytes!("fonts/martian-grotesk.woff2");
 const SCRIPT: &str = include_str!("script.js");
 const READING: &str = include_str!("reading.js");
+const THEME: &str = include_str!("theme.js");
 const POLICY: &str = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; \
 base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
@@ -121,7 +124,9 @@ fn routes(secret: &str, app: Arc<App>) -> Router {
         .route("/read/state", get(read_state))
         .route("/read/start", post(read_start))
         .route("/read/stop", post(read_stop))
+        .route("/theme.js", get(|| asset("text/javascript", THEME)))
         .route("/reading.js", get(|| asset("text/javascript", READING)))
+        .route("/theme", post(set_theme))
         .route("/style.css", get(|| asset("text/css", STYLE)))
         .route("/icon.svg", get(|| asset("image/svg+xml", ICON)))
         .route("/grotesk.woff2", get(|| font(GROTESK)))
@@ -177,18 +182,28 @@ async fn font(bytes: &'static [u8]) -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "font/woff2")], bytes)
 }
 
-async fn home(State(app): State<Arc<App>>, Query(wanted): Query<Wanted>) -> Response {
+async fn home(State(app): State<Arc<App>>, look: Chosen, Query(wanted): Query<Wanted>) -> Response {
     let month = wanted.month.as_deref();
-    page(app.results().and_then(|r| view::home(&app, &r, month)))
+    page(
+        look,
+        app.results()
+            .and_then(|r| view::home(&app, look, &r, month)),
+    )
 }
 
-async fn result(State(app): State<Arc<App>>, UrlPath(key): UrlPath<String>) -> Response {
+async fn result(
+    State(app): State<Arc<App>>,
+    look: Chosen,
+    UrlPath(key): UrlPath<String>,
+) -> Response {
     let r = match app.results() {
         Ok(r) => r,
-        Err(e) => return page(Err(e)),
+        Err(e) => return page(look, Err(e)),
     };
     let i = r.position(&key);
-    i.map_or_else(not_found, |i| page(view::result(&app, &r, i, None)))
+    i.map_or_else(not_found, |i| {
+        page(look, view::result(&app, look, &r, i, None))
+    })
 }
 
 /// Loading the address of a form again only shows the result.
@@ -201,22 +216,45 @@ async fn back(State(app): State<Arc<App>>, UrlPath(key): UrlPath<String>) -> Res
 
 async fn answer(
     State(app): State<Arc<App>>,
+    look: Chosen,
     UrlPath(key): UrlPath<String>,
     Form(sent): Form<Sent>,
 ) -> Response {
-    app.change(&key, &sent, question::save)
+    app.change(look, &key, &sent, question::save)
 }
 
 async fn remove(
     State(app): State<Arc<App>>,
+    look: Chosen,
     UrlPath(key): UrlPath<String>,
     Form(sent): Form<Sent>,
 ) -> Response {
-    app.change(&key, &sent, question::remove)
+    app.change(look, &key, &sent, question::remove)
 }
 
-async fn read(State(app): State<Arc<App>>) -> Response {
-    page(reading::page(&app))
+async fn read(State(app): State<Arc<App>>, look: Chosen) -> Response {
+    page(look, reading::page(&app, look))
+}
+
+#[derive(Deserialize)]
+struct Look {
+    theme: Theme,
+}
+
+/// Remembers light or dark, and goes back to where the button was.
+async fn set_theme(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Form(look): Form<Look>,
+) -> Response {
+    let from = headers.get(header::REFERER).and_then(|r| r.to_str().ok());
+    let own = format!("http://{}/", app.host);
+    let from = from.filter(|r| r.starts_with(&own)).unwrap_or("./");
+    (
+        [(header::SET_COOKIE, look.theme.cookie())],
+        Redirect::to(from),
+    )
+        .into_response()
 }
 
 async fn read_state(State(app): State<Arc<App>>) -> impl IntoResponse {
@@ -246,8 +284,8 @@ async fn photo(
     })
 }
 
-fn page(html: Result<String>) -> Response {
-    match html.or_else(|e| view::problem(&format!("{e:#}"))) {
+fn page(look: Chosen, html: Result<String>) -> Response {
+    match html.or_else(|e| view::problem(look, &format!("{e:#}"))) {
         Ok(html) => Html(html).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
@@ -278,21 +316,22 @@ impl App {
     /// new result.
     fn change(
         &self,
+        look: Chosen,
         key: &str,
         sent: &Sent,
         save: impl Fn(&Results, &Outcome, &Sent) -> Result<()>,
     ) -> Response {
         let old = match self.results() {
             Ok(r) => r,
-            Err(e) => return page(Err(e)),
+            Err(e) => return page(look, Err(e)),
         };
         let Some(at) = old.position(key) else {
             return not_found();
         };
         let o = &old.outcomes[at];
         if let Err(e) = save(&old, o, sent) {
-            let html = view::result(self, &old, at, Some((sent, format!("{e:#}"))));
-            return (StatusCode::UNPROCESSABLE_ENTITY, page(html)).into_response();
+            let html = view::result(self, look, &old, at, Some((sent, format!("{e:#}"))));
+            return (StatusCode::UNPROCESSABLE_ENTITY, page(look, html)).into_response();
         }
         match self.refresh() {
             Ok(r) => {
@@ -300,7 +339,7 @@ impl App {
                 let next = i.map_or_else(|| "../../".into(), |i| format!("../{}", r.key(i)));
                 Redirect::to(&next).into_response()
             }
-            Err(e) => page(Err(e)),
+            Err(e) => page(look, Err(e)),
         }
     }
 
