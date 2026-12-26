@@ -25,8 +25,11 @@ An AI is good at reading a contract and bad at being trusted with a date. So the
 | **CHECK** | A date was found, but something couldn't be confirmed. Compare it with the original |
 | **ANSWER** | Something is missing or unclear, such as `03/04/2026`. It asks instead of guessing |
 
-You get a report, a calendar file with reminders, and a draft cancellation letter for contracts that are READY.
-Nothing is ever sent for you.
+You get a report, a calendar file with reminders, and a draft letter for each READY contract that you can end by giving
+notice. Nothing is ever sent for you.
+
+There are three ways to use it: with [Claude Code](#use-it-with-claude-code), with
+[a model on your computer](#use-it-with-a-model-on-your-computer), or [without an AI](#use-it-without-an-ai).
 
 ## Install
 
@@ -86,27 +89,34 @@ read HEIC photos. If it isn't clear which contract a letter changes, it asks.
 
 ## See the results in the browser
 
+> Not in a release yet. Build it from source as shown under [Install](#install).
+
 ```bash
 lastsafeday open ~/Documents/contracts
 ```
 
 ![The start page: 7 days left to cancel the gym contract, a calendar of the next five weeks with the deadlines in it, and a list of everything there is to do](docs/images/open.png)
 
-The start page shows what comes next, a calendar, and a list of everything there is to do. The shaded days are the
-time that is left. A dashed frame or a hollow number means that you should check the date yourself. Blue means that
-the program needs your answer, and you can give it there. Choose a deadline to see the reasons for its date, next to
-the document with the sentences marked. The button at the top changes between light and dark.
+The page uses plain words for the three results:
 
-Under **Files for you**, download the calendar file and the draft letters. The page names every result that isn't in the
-calendar file, and says why.
+| In the page | Result | Looks like |
+|---|---|---|
+| Confirmed | READY | Solid amber |
+| Check this date | CHECK | A dashed frame or a hollow number |
+| Your answer is needed | ANSWER | Blue |
 
-**Add a reminder** is for things without a document, such as a passport. You can change or remove it later.
+What you can do there:
 
-**Read documents** starts the model on your computer, as `scan` does, and shows how far it is. The results are
-replaced only when every document is read.
+- **See what comes next,** in a calendar and a list. The shaded days are the time that is left.
+- **See the reasons.** Choose a deadline to see its document, with the sentences marked.
+- **Answer questions.** Some choices show the date they lead to before you pick one.
+- **Read documents** with the model on your computer, as `scan` does. The results are replaced only when every document
+  is read.
+- **Add a reminder** for something without a document, such as a passport. You can change or remove it later.
+- **Download files:** the calendar file and the draft letters. The page names every result that isn't in the calendar file,
+  and says why.
 
-Only your computer can open the page, and it closes when you press Ctrl+C. `open` isn't in a release yet: build it
-from source as shown under [Install](#install).
+Only your computer can open the page, and it closes when you press Ctrl+C.
 
 ## Use it without an AI
 
@@ -134,6 +144,9 @@ Add a date by hand:
 ```bash
 lastsafeday add "Passport" 2031-05-02
 ```
+
+The same name again replaces the date. Leave ID numbers out of the name, because the report and the calendar file show
+it.
 
 Or check a facts file. Put this next to a `gym.txt` that says *"The membership begins on 1 March 2026 for a term
 of 12 months. You may cancel by giving 60 days' notice before the end of the term."*
@@ -164,10 +177,29 @@ Quotes must match the document. `lastsafeday text gym.txt` prints the text the p
 
 It reads PDF, Word (`.docx`) and text files. Dates from photos and scans are always CHECK.
 
+## The files it writes
+
+Everything stays in the folder with your documents:
+
+| File | What it is |
+|---|---|
+| `facts.json` | What the AI reported, with the quotes |
+| `lastsafeday/report.html` | The results, each with its quotes |
+| `lastsafeday/deadlines.ics` | Deadlines and reminders for your calendar app |
+| `lastsafeday/letters/` | Draft letters. It never overwrites one, so you can edit them |
+| `lastsafeday/answers.json`, `added.json` | Your answers, and the dates you added |
+| `lastsafeday/facts-before.json` | The facts from before you last read the documents in the page |
+
+Reminders come 30 and 7 days before a deadline. A passport gets one 9 months before instead, because many countries want
+it to be valid for another 6 months. Import the calendar file again after a change.
+
+Not in the calendar file: questions without an answer, dates that have passed, and contracts that you can end on any day.
+
 ## Privacy
 
-- The program works on your computer. It connects only to Ollama on the same computer, when you use `scan`. `open` shows
-  a page that only your computer can reach, at an address with a new secret each time. It refuses models that Ollama runs on its own servers.
+- The program works on your computer. It connects only to Ollama on the same computer, when it reads documents. It refuses
+  models that Ollama runs on its own servers.
+- `open` shows a page that only your computer can reach, at an address with a new secret each time.
 - With the plugin, Claude Code sends the documents it reads to Anthropic, under the terms of your Claude account.
   Leave out anything you don't want to send.
 - ID numbers are removed from `facts.json` when you check it, and from reports, calendars and letters. They are found
@@ -175,6 +207,7 @@ It reads PDF, Word (`.docx`) and text files. Dates from photos and scans are alw
 
 ## Limits
 
+- It has been tested only on made-up documents.
 - Documents must be in English to be READY. Other languages are always CHECK.
 - It isn't legal advice, and it doesn't know your local consumer law or public holidays.
 - It can be wrong. Before you rely on a date, read the quote next to it.

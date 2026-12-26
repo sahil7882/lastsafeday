@@ -9,6 +9,6 @@ Examples worth reporting:
 - A document that makes the program read or write files outside its folder
 - An ID number that stays in `facts.json` after a check, or reaches a report, calendar or letter
 - A document that runs code, or adds its own markup to the report or the page from `open`
-- A website or another computer that can read the page from `open`, or answer a question there
+- A website or another computer that can read the page from `open`, or change something there
 
 Only the latest version gets fixes.
