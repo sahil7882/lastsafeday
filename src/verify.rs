@@ -28,6 +28,8 @@ pub struct Checked {
     language: Option<&'static Language>,
     /// Why nothing in this document can be confirmed.
     pub problem: Option<String>,
+    /// Pages that are pictures, from 0. The program can't look at them.
+    scanned: Vec<usize>,
 }
 
 impl Checked {
@@ -61,7 +63,25 @@ impl Checked {
             paged: source.paged,
             language,
             problem,
+            scanned: source.scanned,
         }
+    }
+
+    /// Something on such a page could change any date in the document.
+    pub fn missing_pages(&self, file: &str) -> Option<String> {
+        if self.scanned.is_empty() || self.problem.is_some() {
+            return None;
+        }
+        let pages: Vec<String> = self.scanned.iter().map(|p| (p + 1).to_string()).collect();
+        let (word, verb) = if pages.len() == 1 {
+            ("Page", "is a picture")
+        } else {
+            ("Pages", "are pictures")
+        };
+        Some(format!(
+            "{word} {} of {file} {verb}, so the program couldn't check the text there. Look at the original.",
+            pages.join(", ")
+        ))
     }
 }
 
@@ -174,9 +194,9 @@ pub fn verify(fact: &Fact, doc: &Checked) -> VerifiedFact {
     };
     let label = fact.fact_type.label();
     let no = |why: String| Verdict::Unconfirmed(why);
-    if doc.problem.is_some()
-        && let (Some(Value::Date(d)), Some(lang)) = (value, doc.language)
-    {
+    let hidden =
+        doc.problem.is_some() || !doc.scanned.is_empty() && doc.text.find(&fact.quote).is_empty();
+    if hidden && let (Some(Value::Date(d)), Some(lang)) = (value, doc.language) {
         // There is no text to look at, but the reported words can show that the
         // date can be read two ways.
         let mut dates = (lang.analyze)(&fact.quote).dates.into_iter();

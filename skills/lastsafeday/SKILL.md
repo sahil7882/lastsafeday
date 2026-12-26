@@ -25,7 +25,8 @@ tell the user about it.
 2. Find the documents in the file or folder the user named: $ARGUMENTS. If they named none, ask. Supported:
    `.pdf`, `.docx`, `.txt`, `.md` and photos. Skip the `lastsafeday/` folder, which holds results. Tell the user
    about files you skip.
-3. Run `lastsafeday text FILE...` to get the text. Open photos and scans with Read.
+3. Run `lastsafeday text FILE...` to get the text. Open photos and scans with Read, and also the pages of a PDF
+   that the output calls a picture.
 4. Use the Write tool to save `facts.json` in the folder with the documents, following the format below.
 5. Run `lastsafeday check FOLDER/facts.json`.
 6. If a result says a quote **isn't in the document** or **doesn't contain** the value, look at the text again

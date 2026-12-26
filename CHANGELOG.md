@@ -2,12 +2,6 @@
 
 What changes for people who use lastsafeday. Before 1.0, a new middle number can change the facts format.
 
-## Unreleased
-
-- **`scan` reads scanned PDFs, and photos** such as JPEG and PNG, if the model can. The result is CHECK or ANSWER, never
-  READY. HEIC photos have to be saved as JPEG first.
-- A date in a photo that can be read two ways, such as 03/04/2026, is now asked about, also with the plugin.
-
 ## 0.1.1
 
 **Please update from 0.1.0, which can mark a wrong date READY.** Then check your documents again. Still experimental and
@@ -19,15 +13,18 @@ Fixed:
   counted from the purchase or start date. It is now CHECK.
 - **Another wrong READY date:** words about something else, such as "Rent is due at the end of the month", could be used
   as the rule for giving notice. It is now CHECK.
+- **A wrong READY date for some PDFs:** if a PDF has text on some pages and scans on others, the scanned pages were left out
+  without a word. The result is now CHECK and names the pages.
 - **A misleading READY date:** if a contract renews by itself but the AI doesn't report it, "ends on" is now CHECK.
 - ID numbers are now removed from `facts.json` too. The plugin used to delete the whole file.
+- A date in a photo that can be read two ways, such as 03/04/2026, is now asked about.
 - Two contracts in one document are told apart, such as "Broadband and TV (tv)" and "Broadband and TV (broadband)".
 
 New:
 
 - **Read documents with a model on your computer:** `lastsafeday scan FOLDER` uses Ollama, and documents never leave your
-  computer. Small models make mistakes, so expect more CHECK and ANSWER than with Claude. It can't read photos and scans
-  yet.
+  computer. Small models make mistakes, so expect more CHECK and ANSWER than with Claude. It also reads
+  photos and scanned PDFs, but those are never READY. HEIC photos have to be saved as JPEG first.
 - **Answer a question** with `lastsafeday answer`, such as `lastsafeday answer car notice_period 30 days`. The program
   prints the command to use. A result that uses your answer is never READY.
 - **The last day to give notice** when a contract can only end with a month, quarter or year, such as "To end on

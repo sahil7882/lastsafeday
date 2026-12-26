@@ -442,6 +442,11 @@ impl Calculator<'_> {
             }
         }
         d.notes.extend(self.g.notes.iter().cloned());
+        for i in &self.g.docs {
+            if let Some(why) = self.checked[*i].missing_pages(&self.docs[*i].file) {
+                d.check(why);
+            }
+        }
         if self.mixed {
             d.check("This document has more than one term, and their facts overlap. Check that they weren't mixed up.");
         }

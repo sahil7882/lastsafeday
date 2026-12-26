@@ -11,6 +11,8 @@ const MAX_PIECES: usize = 4;
 const MIN_WIDTH: u32 = 300;
 const MIN_HEIGHT: u32 = 50;
 const MAX_PIXELS: u64 = 100_000_000;
+/// A scanned page can have a little real text, such as a scanning app's name.
+const LITTLE_TEXT: usize = 200;
 
 #[derive(Debug, Clone)]
 pub enum Content {
@@ -27,6 +29,8 @@ pub struct Source {
     pub content: Content,
     /// True only for PDFs, the only format with reliable page numbers.
     pub paged: bool,
+    /// The pages of a PDF, from 0, that are pictures. Their text is missing in `content`.
+    pub scanned: Vec<usize>,
 }
 
 impl Source {
@@ -34,6 +38,7 @@ impl Source {
         Self {
             content: Content::Unreadable(why.into()),
             paged: false,
+            scanned: vec![],
         }
     }
 }
@@ -52,7 +57,12 @@ pub fn printable(name: &str, source: &Source) -> String {
             .enumerate()
             .map(|(i, text)| {
                 let page = source.paged.then_some(i + 1);
-                format!("{}\n{}\n\n", heading(page), text.trim())
+                let picture = if source.scanned.contains(&i) {
+                    "\n(This page is a picture, so its text is missing here.)"
+                } else {
+                    ""
+                };
+                format!("{}\n{}{picture}\n\n", heading(page), text.trim())
             })
             .collect(),
         Content::Photo => note("This is a photo, so it has no text to print."),
@@ -95,12 +105,17 @@ pub fn read(folder: &Path, file: &str) -> Source {
     let single = |content| Source {
         content,
         paged: false,
+        scanned: vec![],
     };
     match extension.as_str() {
-        "pdf" => Source {
-            content: guarded(|| pdf(&real)),
-            paged: true,
-        },
+        "pdf" => {
+            let mut scanned = vec![];
+            Source {
+                content: guarded(|| pdf(&real, &mut scanned)),
+                paged: true,
+                scanned,
+            }
+        }
         "docx" => single(guarded(|| {
             let file = std::fs::File::open(&real).map_err(|e| e.to_string())?;
             crate::docx::text(std::io::BufReader::new(file)).map(|t| Content::Text(vec![t]))
@@ -124,7 +139,7 @@ fn guarded(f: impl FnOnce() -> Result<Content, String>) -> Content {
         .unwrap_or_else(Content::Unreadable)
 }
 
-fn pdf(path: &Path) -> Result<Content, String> {
+fn pdf(path: &Path, scanned: &mut Vec<usize>) -> Result<Content, String> {
     let doc = pdf_oxide::PdfDocument::open(path).map_err(|e| e.to_string())?;
     let count = doc.page_count().map_err(|e| e.to_string())?;
     let pages = (0..count)
@@ -133,24 +148,47 @@ fn pdf(path: &Path) -> Result<Content, String> {
                 .map_err(|e| format!("page {}: {e}", i + 1))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let has_text = pages.iter().any(|p| p.chars().any(char::is_alphanumeric));
-    Ok(if has_text {
+    let letters = |p: &String| p.chars().filter(|c| c.is_alphanumeric()).count();
+    scanned
+        .extend((0..count).filter(|i| letters(&pages[*i]) < LITTLE_TEXT && is_picture(&doc, *i)));
+    let mut others = (0..count).filter(|i| !scanned.contains(i));
+    Ok(if others.any(|i| letters(&pages[i]) > 0) {
         Content::Text(pages)
     } else {
+        *scanned = (0..count).collect();
         Content::Scan
     })
 }
 
-/// The pictures on each page of a scanned PDF, as PNG files. An empty page has none.
-pub fn scanned_pages(path: &Path) -> Result<Vec<Vec<Vec<u8>>>, String> {
+/// Whether pictures cover at least half of the page. If that isn't clear, the
+/// page counts as a picture, so that nobody relies on its text.
+fn is_picture(doc: &pdf_oxide::PdfDocument, page: usize) -> bool {
+    let Ok(images) = doc.extract_images(page) else {
+        return true;
+    };
+    let Ok((x0, y0, x1, y1)) = doc.get_page_media_box(page) else {
+        return !images.is_empty();
+    };
+    let all = ((x1 - x0) * (y1 - y0)).abs();
+    let covered: f32 = images
+        .iter()
+        .map(|i| i.bbox().map_or(all, |b| (b.width * b.height).abs()))
+        .sum();
+    !images.is_empty() && covered * 2.0 >= all
+}
+
+/// The pictures on these pages of a PDF, as PNG files. An empty page has none.
+pub fn page_pictures(path: &Path, pages: &[usize]) -> Result<Vec<Vec<Vec<u8>>>, String> {
     let read = || {
         let doc = pdf_oxide::PdfDocument::open(path).map_err(|e| e.to_string())?;
-        let count = doc.page_count().map_err(|e| e.to_string())?;
-        if count > MAX_SCANNED_PAGES {
-            return Err(format!("it has more than {MAX_SCANNED_PAGES} pages"));
+        if pages.len() > MAX_SCANNED_PAGES {
+            return Err(format!(
+                "it has more than {MAX_SCANNED_PAGES} scanned pages"
+            ));
         }
-        (0..count)
-            .map(|i| pictures(&doc, i).map_err(|e| format!("page {}: {e}", i + 1)))
+        pages
+            .iter()
+            .map(|i| pictures(&doc, *i).map_err(|e| format!("page {}: {e}", i + 1)))
             .collect()
     };
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))

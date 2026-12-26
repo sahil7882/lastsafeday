@@ -267,16 +267,23 @@ fn a_date_in_a_photo_that_can_be_read_two_ways_is_asked_about() {
     );
 }
 
-/// A PDF with one grey picture on each page, or nothing on a page with size 0.
 fn scanned_pdf(widths: &[usize]) -> Vec<u8> {
+    let pages: Vec<_> = widths.iter().map(|w| (*w, 842, "")).collect();
+    pdf(&pages)
+}
+
+/// A PDF whose pages have a grey picture with this width in pixels (0 for none)
+/// and this height on the page, and some text.
+fn pdf(pages: &[(usize, usize, &str)]) -> Vec<u8> {
     let mut objects = vec![b"<</Type/Catalog/Pages 2 0 R>>".to_vec(), vec![]];
-    let mut pages = String::new();
-    for w in widths {
+    let mut kids = String::new();
+    for (w, height, text) in pages {
         let n = objects.len();
-        let (mut image, mut content) = (Vec::new(), "");
+        let mut image = Vec::new();
+        let mut content = format!("BT /F 9 Tf 20 600 Td ({text}) Tj ET");
         if *w > 0 {
             image = vec![200; w * 400];
-            content = "q 595 0 0 842 0 0 cm /I Do Q";
+            content += &format!(" q 595 0 0 {height} 0 0 cm /I Do Q");
         }
         let mut object = format!("<</Type/XObject/Subtype/Image/Width {w}/Height 400/ColorSpace/DeviceGray/BitsPerComponent 8/Length {}>>stream\n", image.len()).into_bytes();
         object.extend(image);
@@ -285,10 +292,10 @@ fn scanned_pdf(widths: &[usize]) -> Vec<u8> {
         objects.push(
             format!("<</Length {}>>stream\n{content}\nendstream", content.len()).into_bytes(),
         );
-        objects.push(format!("<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</I {} 0 R>>>>/Contents {} 0 R>>", n + 1, n + 2).into_bytes());
-        pages += &format!("{} 0 R ", n + 3);
+        objects.push(format!("<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>/XObject<</I {} 0 R>>>>/Contents {} 0 R>>", n + 1, n + 2).into_bytes());
+        kids += &format!("{} 0 R ", n + 3);
     }
-    objects[1] = format!("<</Type/Pages/Count {}/Kids[{pages}]>>", widths.len()).into_bytes();
+    objects[1] = format!("<</Type/Pages/Count {}/Kids[{kids}]>>", pages.len()).into_bytes();
     let mut pdf = b"%PDF-1.4\n".to_vec();
     let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
     for (i, o) in objects.iter().enumerate() {
@@ -338,7 +345,7 @@ fn a_scanned_pdf_is_never_read_in_part() {
             vec![400, 20],
             "page 2: it isn't one picture",
         ),
-        ("scanned-long", vec![0; 31], "more than 30 pages"),
+        ("scanned-long", vec![0; 31], "more than 30 scanned pages"),
         ("scanned-empty", vec![0], "no text was found in it"),
     ] {
         let f = Folder::new(name);
@@ -600,4 +607,38 @@ fn a_quote_with_its_full_stop_stays_in_its_sentence() {
     let (port, _) = ollama(vec![("FLAT", says("stop", &flat.to_string()))]);
     let (ok, text) = f.scan(port, &["--replace"]);
     assert!(ok && !text.contains("READY"), "{text}");
+}
+
+#[test]
+fn a_scanned_page_among_text_pages_is_never_overlooked() {
+    let extra = "ANNEX. The membership ends on 30 June 2026.";
+    for (name, second, status) in [
+        ("mixed", (400, 842, ""), "CHECK"),
+        // A scanning app wrote its name on the page.
+        ("mixed-app", (400, 842, "Made with an app"), "CHECK"),
+        // A logo, and an empty page.
+        ("logo", (400, 60, "Thank you"), "READY"),
+        ("blank", (0, 0, ""), "READY"),
+    ] {
+        let f = Folder::new(name);
+        std::fs::write(f.0.join("gym.pdf"), pdf(&[(0, 0, GYM), second])).unwrap();
+        let (port, requests) = ollama(vec![
+            ("Copy all the text", says("stop", extra)),
+            ("GYM", gym()),
+        ]);
+        let (ok, text) = f.scan(port, &[]);
+        assert!(
+            ok && text.contains(&format!("{status}   My contract")),
+            "{name}: {text}"
+        );
+        let sent = requests.lock().unwrap();
+        let read = sent.last().unwrap()["messages"].to_string();
+        let picture = status == "CHECK";
+        assert_eq!(
+            text.contains("Page 2 of gym.pdf is a picture"),
+            picture,
+            "{name}: {text}"
+        );
+        assert_eq!(read.contains(extra), picture, "{name}: {read}");
+    }
 }
