@@ -271,6 +271,14 @@ progress::-moz-progress-bar { background: var(--sun); }
   .event b, .event span, .reminder { display: none; }
   .sheet { padding: 32px 20px; }
 }
+/* The change between light and dark. Light is always the part on top, with a
+   soft edge, and only its size changes. The sizes here are the last frame. */
+.sunrise *, .sunset * { transition: none !important; }
+.sunrise::view-transition-old(*), .sunrise::view-transition-new(*), .sunset::view-transition-old(*), .sunset::view-transition-new(*) { animation: none; mix-blend-mode: normal; }
+.sunrise::view-transition-new(root), .sunset::view-transition-old(root) { z-index: 1; mask-image: radial-gradient(circle closest-side, #000 60%, transparent); mask-repeat: no-repeat; }
+.sunrise::view-transition-new(root) { mask-size: 400vmax 400vmax; mask-position: center; }
+.sunset::view-transition-old(root) { mask-size: 0 0; }
+.sunset::view-transition-new(root) { z-index: 0; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
 @media (forced-colors: active) { mark { background: Mark; color: MarkText; } #horizon { display: none; } .left, .today .number { outline: 1px solid; } }
 @media print { .hero { color-scheme: light; background: none; } #horizon, #beacons, .answer, .button { display: none; } }
