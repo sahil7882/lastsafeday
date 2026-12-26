@@ -73,7 +73,7 @@ ollama pull qwen3.5:4b
 lastsafeday scan ~/Documents/contracts
 ```
 
-To read them again, add `--replace`. Save HEIC photos as JPEG first.
+To read all of them again, add `--replace`. Save HEIC photos as JPEG first.
 
 ## See the results
 
