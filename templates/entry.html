@@ -1,0 +1,6 @@
+<form class="entry" method="post" action="{{ top.root }}add">
+<input type="hidden" name="old" value="{{ e.fields.old }}">
+<label>Name <input type="text" name="title" value="{{ e.fields.title }}" placeholder="Passport" maxlength="{{ e.longest }}" autocomplete="off" required></label>
+<label>Last day <input type="date" name="date" value="{{ e.fields.date }}" min="{{ e.first }}" max="{{ e.last }}" required></label>
+<button class="primary">Save</button>
+</form>

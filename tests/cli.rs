@@ -228,6 +228,23 @@ fn add_by_hand_and_keep_after_a_check() {
 }
 
 #[test]
+fn a_name_never_has_an_id_number() {
+    let f = Folder::new("add-number");
+    for name in ["Passport 533380006", "Passport HX 4471 2290", " "] {
+        let (ok, text) = f.run(&["add", name, "2031-05-02", "--today", "2026-12-23"]);
+        assert!(!ok && !text.contains("533380006"), "{text}");
+    }
+    assert!(!f.0.join("lastsafeday").exists());
+    // Short numbers and years are fine.
+    for name in ["iPhone 15 Pro", "Car tax 2027"] {
+        assert!(
+            f.run(&["add", name, "2031-05-02", "--today", "2026-12-23"])
+                .0
+        );
+    }
+}
+
+#[test]
 fn add_never_wipes_a_report_when_facts_are_gone() {
     let f = Folder::new("gone");
     f.sample("gym.pdf").facts(gym()).check("2026-12-10");

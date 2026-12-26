@@ -5,6 +5,7 @@
 //! documents through it. So it listens only on this computer, every address
 //! contains a new secret, and requests under another host name are refused.
 
+mod by_hand;
 mod calendar;
 mod document;
 mod files;
@@ -121,6 +122,8 @@ fn routes(secret: &str, app: Arc<App>) -> Router {
         .route("/result/{key}/answer", post(answer).get(back))
         .route("/result/{key}/remove", post(remove).get(back))
         .route("/photo/{key}/{number}", get(photo))
+        .route("/add", get(by_hand::show).post(by_hand::add))
+        .route("/remove", post(by_hand::remove))
         .route("/files/calendar", get(files::get_calendar))
         .route("/files/letter/{key}", get(files::get_letter))
         .route("/read", get(read))
@@ -311,7 +314,13 @@ impl App {
         // A file can have the same size and time as before.
         *self.last.lock().unwrap_or_else(PoisonError::into_inner) = None;
         let r = self.results()?;
-        output::write_all(&r.folder, &r.outcomes, r.today)?;
+        let checked = folder::checked_path(&r.folder);
+        if r.facts.is_some() || !checked.exists() {
+            output::write_all(&r.folder, &r.outcomes, r.today)?;
+        }
+        if r.facts.is_some() {
+            std::fs::write(checked, "")?;
+        }
         Ok(r)
     }
 

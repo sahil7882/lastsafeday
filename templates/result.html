@@ -10,7 +10,7 @@
 <p>{% if let Some(k) = earlier %}<a rel="prev" href="{{ top.root }}result/{{ k }}">Previous</a>{% endif %} {% if let Some(k) = later %}<a rel="next" href="{{ top.root }}result/{{ k }}">Next</a>{% endif %}</p>
 </nav>
 {% include "hero.html" %}
-<main id="main">
+<main id="main"{% if entry.is_some() %} class="own"{% endif %}>
 <section class="card reasons" aria-labelledby="why">
 <p class="status {{ hero.status }}">{% call parts::shape(hero.status) %}{% endcall %}<b>{{ status }}</b> <span>{{ meaning }}</span></p>
 {% if !notes.is_empty() %}<ul class="notes">{% for n in notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
@@ -35,7 +35,15 @@
 {% endif %}
 {% if let Some(p) = other_party %}<p class="place">Contract with {{ p }}</p>{% endif %}
 {% if !reminders.is_empty() %}<p class="place">Reminders in the calendar file: {{ reminders|join(", ") }}</p>{% endif %}
+{% if let Some(e) = &entry %}
+<h2 id="why">Change it</h2>
+{% include "entry.html" %}
+<details class="removal"><summary>Remove this date</summary>
+<form method="post" action="{{ top.root }}remove"><input type="hidden" name="title" value="{{ e.fields.title }}"><p>It also goes from the report and the calendar file.</p><button class="button">Remove</button></form>
+</details>
+{% endif %}
 </section>
+{% if entry.is_none() %}
 <div class="documents" role="region" aria-label="Documents" tabindex="0">
 {% for doc in documents %}
 <article>
@@ -54,6 +62,7 @@
 <p class="missing">There is no document for this date.</p>
 {% endfor %}
 </div>
+{% endif %}
 </main>
 <svg id="beam" aria-hidden="true"><path/><circle r="3"/><circle r="3"/></svg>
 <ul id="all" hidden>{% for g in groups %}{% for r in g.rows %}<li><a class="other" href="{{ top.root }}result/{{ r.key }}"{% if let Some(n) = r.days %} data-days="{{ n }}"{% endif %} data-name="{{ r.title }}" data-when="{{ r.date }}"{% if r.chosen %} data-chosen{% endif %}></a></li>{% endfor %}{% endfor %}</ul>

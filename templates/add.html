@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Add a date{% endblock %}
+{% block class %}message{% endblock %}
+{% block script %}{% endblock %}
+{% block content %}
+<main id="main">
+<h1>{% if entry.fields.old.is_empty() %}Add a date{% else %}Change your date{% endif %}</h1>
+<p>For something without a document here, such as a passport or a voucher. It gets reminders 30 and 7 days before. With “passport” in its name, it gets one 9 months before.</p>
+{% if !problem.is_empty() %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
+{% let e = &entry %}
+{% include "entry.html" %}
+<p><a href="./">Back to your deadlines</a></p>
+</main>
+{% endblock %}
