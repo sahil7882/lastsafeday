@@ -7,6 +7,7 @@
 
 mod calendar;
 mod document;
+mod files;
 mod question;
 mod reading;
 mod theme;
@@ -120,6 +121,8 @@ fn routes(secret: &str, app: Arc<App>) -> Router {
         .route("/result/{key}/answer", post(answer).get(back))
         .route("/result/{key}/remove", post(remove).get(back))
         .route("/photo/{key}/{number}", get(photo))
+        .route("/files/calendar", get(files::get_calendar))
+        .route("/files/letter/{key}", get(files::get_letter))
         .route("/read", get(read))
         .route("/read/state", get(read_state))
         .route("/read/start", post(read_start))

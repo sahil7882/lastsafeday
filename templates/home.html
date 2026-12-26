@@ -39,11 +39,42 @@
 {% include "groups.html" %}
 </nav>
 {% endif %}
+<div class="later">
 {% if !later.is_empty() %}
-<nav class="later" aria-label="What comes later">
+<nav aria-label="What comes later">
 {% let groups = &later %}
 {% include "groups.html" %}
 </nav>
 {% endif %}
+<section class="card take" aria-labelledby="files">
+<h2 id="files">Files for you</h2>
+<div>
+<h3>Calendar file</h3>
+{% if files.deadlines > 0 %}
+<p>{{ files.deadlines }} deadline{% if files.deadlines != 1 %}s{% endif %} with reminders, for the calendar app that you use. After a change here, download it again.</p>
+<p><a class="button" href="files/calendar" download="deadlines.ics">Download the calendar file</a></p>
+{% else %}
+<p>There is no deadline to put in it yet.</p>
+{% endif %}
+{% if !files.missing.is_empty() %}
+<details{% if files.missing.len() < 4 %} open{% endif %}><summary>Not in the file: {{ files.missing.len() }}</summary>
+<ul>{% for m in files.missing %}
+<li><b>{{ m.title }}</b> {{ m.why }}</li>{% endfor %}
+</ul></details>
+{% endif %}
+</div>
+<div>
+<h3>Draft letters</h3>
+{% if files.letters.is_empty() %}
+<p>There is none now. You get one for each contract that you can cancel, if its date is confirmed.</p>
+{% else %}
+<p>To give notice. Check the letter, fill in the [brackets] and send it yourself.</p>
+<ul class="letters">{% for l in files.letters %}
+<li><span><b>{{ l.title }}</b> {{ l.when }}</span> <a class="button" href="files/letter/{{ l.key }}" download="{{ l.name }}" aria-label="Download the letter: {{ l.title }}">Download</a></li>{% endfor %}
+</ul>
+{% endif %}
+</div>
+</section>
+</div>
 </main>
 {% endblock %}

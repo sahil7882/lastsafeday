@@ -16,6 +16,15 @@ fn day(d: Date) -> Option<NaiveDate> {
     )
 }
 
+/// The deadline of a result, if it belongs in the calendar file. Questions have no
+/// safe date, and "if you give notice today" isn't a deadline.
+pub fn deadline(o: &Outcome, today: Date) -> Option<Date> {
+    if o.status == Status::Answer || o.action == Action::EndsIfNoticeToday {
+        return None;
+    }
+    o.date.filter(|d| *d >= today)
+}
+
 pub fn ics(outcomes: &[Outcome], today: Date) -> String {
     let mut calendar = Calendar::new();
     calendar.name("Last safe day");
@@ -36,16 +45,9 @@ pub fn ics(outcomes: &[Outcome], today: Date) -> String {
         calendar.push(event);
     };
     for o in outcomes {
-        // Questions have no safe date, and "if you give notice today" isn't a deadline.
-        let (Some(date), false) = (
-            o.date,
-            o.status == Status::Answer || o.action == Action::EndsIfNoticeToday,
-        ) else {
+        let Some(date) = deadline(o, today) else {
             continue;
         };
-        if date < today {
-            continue;
-        }
         let check = if o.status == Status::Check {
             "Check: "
         } else {

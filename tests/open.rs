@@ -791,3 +791,116 @@ fn light_or_dark_is_the_choice_of_the_user() {
         404
     );
 }
+
+/// The made-up documents of the demo.
+fn demo() -> Open {
+    let open = Open::new(&[], None);
+    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    for file in std::fs::read_dir(examples.join("documents")).unwrap() {
+        let file = file.unwrap();
+        std::fs::copy(file.path(), open.folder.join(file.file_name())).unwrap();
+    }
+    std::fs::copy(
+        examples.join("demo-facts.json"),
+        open.folder.join("facts.json"),
+    )
+    .unwrap();
+    open
+}
+
+/// The part of the start page with the files.
+fn card(page: &str) -> &str {
+    let card = page.split("Files for you").nth(1).unwrap();
+    card.split("</section>").next().unwrap()
+}
+
+fn is_download(reply: &str, kind: &str) -> bool {
+    let head = reply.split("\r\n\r\n").next().unwrap();
+    head.contains(&format!("content-type: {kind}; charset=utf-8"))
+        && head.contains("content-disposition: attachment")
+}
+
+#[test]
+fn the_calendar_file_can_be_downloaded() {
+    let open = demo();
+    let page = open.get("").1;
+    let card = card(&page);
+    assert!(
+        card.contains("href=\"files/calendar\" download=\"deadlines.ics\""),
+        "{card}"
+    );
+    let (code, file) = open.get("files/calendar");
+    assert_eq!(code, 200);
+    assert!(is_download(&file, "text/calendar"), "{file}");
+    assert!(
+        file.contains("DTSTART;VALUE=DATE:20261230") && file.contains("END:VCALENDAR"),
+        "{file}"
+    );
+    // The number on the page is the number of deadlines in the file.
+    let events = file.matches("UID:").count();
+    let reminders = file.matches("-reminder-").count();
+    assert!(
+        card.contains(&format!("{} deadlines", events - reminders)),
+        "{card}"
+    );
+    // Whatever isn't in it is named, with the reason.
+    for (title, why) in [
+        ("Phone contract", "needs your answer"),
+        (
+            "Storage unit",
+            "no fixed last day. The next one is Thu 31 Dec 2026",
+        ),
+    ] {
+        assert!(!file.contains(title), "{file}");
+        let line = card.lines().find(|l| l.contains(title)).unwrap();
+        assert!(line.contains(why), "{line}");
+    }
+    // Looking at the page writes nothing.
+    assert!(!open.folder.join("lastsafeday").exists());
+}
+
+#[test]
+fn only_confirmed_contracts_have_a_letter() {
+    let open = demo();
+    let page = open.get("").1;
+    let mut letters = 0;
+    for result in open.results() {
+        let path = result.replace("result/", "files/letter/");
+        let (code, letter) = open.get(&path);
+        let shown = open.get(&result).1;
+        // The start page and the result offer it exactly when there is one.
+        assert_eq!(card(&page).contains(&path), code == 200, "{path}");
+        assert_eq!(shown.contains(&path), code == 200, "{path}");
+        if code == 200 {
+            letters += 1;
+            assert!(shown.contains("hero confirmed"), "{shown}");
+            assert!(is_download(&letter, "text/plain"), "{letter}");
+            assert!(letter.contains("DRAFT. Check it"), "{letter}");
+        } else {
+            assert_eq!(code, 404);
+        }
+    }
+    assert!(letters > 1);
+    let name = "download=\"gym-contract-gym-2026-12-30.txt\"";
+    assert!(card(&page).contains(name), "{page}");
+    for path in ["files/letter/x", "files/facts.json", "files/letter/..%2f"] {
+        assert_eq!(open.get(path).0, 404, "{path}");
+    }
+}
+
+#[test]
+fn an_answered_contract_is_in_the_calendar_but_has_no_letter() {
+    let open = Open::new(&[("phone.txt", PHONE)], Some(phone()));
+    let page = open.get("").1;
+    assert!(!card(&page).contains("files/calendar"), "{page}");
+    assert!(card(&page).contains("needs your answer"), "{page}");
+    let result = open.results()[0].clone();
+    open.answer(
+        &format!("{result}/answer"),
+        "fact=start_date&value=2026-04-03",
+    );
+    let page = open.get("").1;
+    assert!(card(&page).contains("files/calendar"), "{page}");
+    assert!(!card(&page).contains("files/letter"), "{page}");
+    assert!(open.get("files/calendar").1.contains("Check: "));
+}
