@@ -443,7 +443,7 @@ impl Calculator<'_> {
         }
         d.notes.extend(self.g.notes.iter().cloned());
         for i in &self.g.docs {
-            if let Some(why) = self.checked[*i].missing_pages(&self.docs[*i].file) {
+            for why in self.checked[*i].page_notes(&self.docs[*i].file) {
                 d.check(why);
             }
         }

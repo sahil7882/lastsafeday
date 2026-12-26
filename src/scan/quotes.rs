@@ -189,6 +189,7 @@ mod tests {
             content: Content::Text(vec![text.into()]),
             paged: false,
             scanned: vec![],
+            unsure: vec![],
         };
         let facts = facts.iter().map(|(t, value, unit, quote)| Fact {
             obligation_id: "a".into(),

@@ -127,7 +127,9 @@ pub fn run(
                 checked[i]
                     .problem
                     .clone()
-                    .or(checked[i].missing_pages(&d.file)),
+                    .into_iter()
+                    .chain(checked[i].page_notes(&d.file))
+                    .collect(),
             ));
         }
     }
@@ -157,7 +159,7 @@ impl Outcome {
     }
 }
 
-fn empty(d: &Document, problem: Option<String>) -> Outcome {
+fn empty(d: &Document, notes: Vec<String>) -> Outcome {
     let text =
         "No deadline was found. Is there an end date, expiry date or notice period?".to_string();
     Outcome {
@@ -170,7 +172,7 @@ fn empty(d: &Document, problem: Option<String>) -> Outcome {
         action: Action::Unknown,
         date: None,
         term_end: None,
-        notes: problem.into_iter().collect(),
+        notes,
         question: Some(Question {
             text,
             options: vec![],
