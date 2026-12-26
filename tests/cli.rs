@@ -551,14 +551,16 @@ fn deadlines_stay_apart_and_linked_without_their_numbers() {
 #[test]
 fn the_readme_is_right() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let readme = std::fs::read_to_string(root.join("README.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let read = |name: &str| {
+        let text = std::fs::read_to_string(root.join(name)).unwrap();
+        text.replace("\r\n", "\n")
+    };
+    // The example gives the output that it shows.
+    let examples = read("examples/README.md");
     let between = |start: &str, end: &str| {
-        let rest = readme.split_once(start).unwrap().1;
+        let rest = examples.split_once(start).unwrap().1;
         rest.split_once(end).unwrap().0.to_string()
     };
-    // Its example gives the output that it shows.
     let f = Folder::new("readme");
     let text = between("`gym.txt` that says *\"", "\"*").replace('\n', " ");
     f.file("gym.txt", &text);
@@ -566,22 +568,25 @@ fn the_readme_is_right() {
     let shown = between("--today 2026-12-10\n", "\n\nReport:");
     let printed = f.check("2026-12-10");
     assert!(printed.contains(&shown), "{shown}\n{printed}");
-    // Its links go to files and headings that are there.
-    let headings: Vec<String> = readme
-        .lines()
-        .filter(|l| l.starts_with("##"))
-        .map(|l| {
-            l.trim_start_matches(['#', ' '])
-                .to_lowercase()
-                .replace(' ', "-")
-        })
-        .collect();
-    for link in readme.split("](").skip(1) {
-        let link = link.split(')').next().unwrap();
-        let found = match link.strip_prefix('#') {
-            Some(heading) => headings.iter().any(|h| h == heading),
-            None => link.starts_with("https://") || root.join(link).exists(),
+    // Links go to files and headings that are there.
+    for (name, folder) in [("README.md", ""), ("examples/README.md", "examples")] {
+        let page = read(name);
+        let heading = |l: &str| {
+            let l = l.trim_start_matches(['#', ' ']).to_lowercase();
+            l.replace(' ', "-")
         };
-        assert!(found, "{link}");
+        let headings: Vec<String> = page
+            .lines()
+            .filter(|l| l.starts_with("##"))
+            .map(heading)
+            .collect();
+        for link in page.split("](").skip(1) {
+            let link = link.split(')').next().unwrap();
+            let found = match link.strip_prefix('#') {
+                Some(to) => headings.iter().any(|h| h == to),
+                None => link.starts_with("https://") || root.join(folder).join(link).exists(),
+            };
+            assert!(found, "{name}: {link}");
+        }
     }
 }
