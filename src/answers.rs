@@ -62,6 +62,12 @@ impl Answer {
         Ok(answer)
     }
 
+    /// Whether both answer the same question. Then the new one replaces the old one.
+    pub fn same_question(&self, other: &Self) -> bool {
+        (&self.file, &self.obligation_id, self.fact_type)
+            == (&other.file, &other.obligation_id, other.fact_type)
+    }
+
     pub fn value(&self) -> Option<Value> {
         parse_value(self.fact_type, &self.value, self.unit).filter(|v| *v != Value::Text)
     }
@@ -114,9 +120,13 @@ pub fn load(folder: &Path) -> Result<Vec<Answer>> {
 /// Saves an answer. A new answer to the same question replaces the old one.
 pub fn save(folder: &Path, new: Answer) -> Result<()> {
     let mut all = load(folder)?;
-    all.retain(|a| {
-        (&a.file, &a.obligation_id, a.fact_type) != (&new.file, &new.obligation_id, new.fact_type)
-    });
+    all.retain(|a| !a.same_question(&new));
     all.push(new);
+    store::save(folder, FILE, &all)
+}
+
+pub fn remove(folder: &Path, file: &str, id: &str, t: FactType) -> Result<()> {
+    let mut all = load(folder)?;
+    all.retain(|a| (a.file.as_str(), a.obligation_id.as_str(), a.fact_type) != (file, id, t));
     store::save(folder, FILE, &all)
 }

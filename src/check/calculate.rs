@@ -2,7 +2,7 @@
 //! more than one fact.
 
 use super::group::{Group, Used};
-use super::{About, Action, Evidence, Outcome, Question, Status, clean_title};
+use super::{About, Action, Evidence, Outcome, Question, Status, USES_ANSWER, clean_title};
 use crate::dates::*;
 use crate::facts::{Document, FactType, Kind};
 use crate::lang::{PeriodClass, Since};
@@ -435,9 +435,11 @@ impl Calculator<'_> {
             let matters = d.action != Action::TrialEnds || d.used.contains(&f.fact_type);
             if let (Verdict::Answered, Some(v), true) = (&f.verdict, f.value, matters) {
                 answered = true;
+                let label = f.fact_type.label();
+                // Some labels are questions, such as "what the notice counts back to".
+                let the = if label.starts_with('w') { "" } else { "the " };
                 d.check(format!(
-                    "This uses your answer for the {}: {v}. Compare it with the original.",
-                    f.fact_type.label()
+                    "{USES_ANSWER} {the}{label}: {v}. Compare it with the original."
                 ));
             }
         }

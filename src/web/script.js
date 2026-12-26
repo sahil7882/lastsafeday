@@ -202,6 +202,24 @@ function beacons() {
   }
 }
 
+// Pointing at an answer shows the time that it would leave.
+const many = $(".many");
+const then = document.createElement("p");
+if (many) {
+  then.className = "then";
+  then.setAttribute("aria-live", "polite");
+  many.after(then);
+}
+for (const choice of document.querySelectorAll(".choices button")) {
+  choice.dataset.status = "CHECK";
+  const preview = (on) => () => {
+    aim(on ? choice : current);
+    then.textContent = on ? (choice.querySelector("span")?.textContent ?? "") : "";
+  };
+  for (const event of ["pointerenter", "focus"]) choice.addEventListener(event, preview(true));
+  for (const event of ["pointerleave", "blur"]) choice.addEventListener(event, preview(false));
+}
+
 for (const row of rows) {
   row.addEventListener("pointerenter", () => aim(row));
   row.addEventListener("pointerleave", () => aim(current));
@@ -263,7 +281,7 @@ for (const pane of [$("main"), papers]) pane?.addEventListener("scroll", draw, {
 // Pressed quickly, a second key comes before the next page is there.
 let at = rows.indexOf(current);
 addEventListener("keydown", (e) => {
-  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.target.closest("input, select")) return;
   const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
   if (!by || !rows[at + by]) return;
   at += by;

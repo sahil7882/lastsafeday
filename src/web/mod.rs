@@ -1,24 +1,27 @@
-//! The page that `open` shows in the browser. It only shows what `check`
-//! calculated, and changes nothing.
+//! The page that `open` shows in the browser. It shows what `check` calculated.
+//! The only thing it can change are the user's answers.
 //!
 //! Other programs and websites on this computer must not be able to read the
 //! documents through it. So it listens only on this computer, every address
 //! contains a new secret, and requests under another host name are refused.
 
 mod document;
+mod question;
 mod view;
 
+use crate::answers::{self, Answer};
 use crate::check::Outcome;
 use crate::facts::FactsFile;
-use crate::{answers, folder, output};
+use crate::{folder, output};
 use anyhow::{Context, Result};
-use axum::Router;
 use axum::extract::{Path as UrlPath, Request, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state};
-use axum::response::{Html, IntoResponse, Response};
-use axum::routing::get;
+use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::routing::{get, post};
+use axum::{Form, Router};
 use jiff::civil::Date;
+use question::Sent;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -30,7 +33,7 @@ const ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 3
 const GROTESK: &[u8] = include_bytes!("fonts/martian-grotesk.woff2");
 const SCRIPT: &str = include_str!("script.js");
 const POLICY: &str = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; \
-base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 struct App {
     folder: PathBuf,
@@ -46,6 +49,7 @@ struct Results {
     today: Date,
     /// None if the documents weren't read yet.
     facts: Option<FactsFile>,
+    answers: Vec<Answer>,
     outcomes: Vec<Outcome>,
 }
 
@@ -90,6 +94,8 @@ fn routes(secret: &str, app: Arc<App>) -> Router {
     let pages = Router::new()
         .route("/", get(home))
         .route("/result/{key}", get(result))
+        .route("/result/{key}/answer", post(answer).get(back))
+        .route("/result/{key}/remove", post(remove).get(back))
         .route("/photo/{key}/{number}", get(photo))
         .route("/style.css", get(|| asset("text/css", STYLE)))
         .route("/icon.svg", get(|| asset("image/svg+xml", ICON)))
@@ -103,10 +109,11 @@ fn routes(secret: &str, app: Arc<App>) -> Router {
 }
 
 /// Another website can point its own name at this computer. Its requests then
-/// have that name as the host.
+/// have that name as the host. Browsers also say which website sends a form, so
+/// only this page can change something.
 async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
-    let host = request.headers().get(header::HOST);
-    let mut response = if host.is_some_and(|h| h.as_bytes() == app.host.as_bytes()) {
+    let own = is_own(&app.host, request.method(), request.headers());
+    let mut response = if own {
         next.run(request).await
     } else {
         not_found()
@@ -115,7 +122,9 @@ async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) -> Res
     for (name, value) in [
         (header::CONTENT_SECURITY_POLICY, POLICY),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        (header::REFERRER_POLICY, "no-referrer"),
+        // No other website sees the address. With "no-referrer", browsers would
+        // leave out the origin of our own forms, too.
+        (header::REFERRER_POLICY, "same-origin"),
         (header::CACHE_CONTROL, "no-store"),
     ] {
         headers.insert(name, HeaderValue::from_static(value));
@@ -124,6 +133,15 @@ async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) -> Res
         headers.insert(name, HeaderValue::from_static("same-origin"));
     }
     response
+}
+
+fn is_own(host: &str, method: &Method, headers: &HeaderMap) -> bool {
+    let is = |name, wanted: &str| {
+        let value: Option<&HeaderValue> = headers.get(name);
+        value.is_some_and(|v| v.as_bytes() == wanted.as_bytes())
+    };
+    let reads = matches!(*method, Method::GET | Method::HEAD);
+    is(header::HOST, host) && (reads || is(header::ORIGIN, &format!("http://{host}")))
 }
 
 async fn asset(kind: &'static str, text: &'static str) -> impl IntoResponse {
@@ -135,14 +153,38 @@ async fn font(bytes: &'static [u8]) -> impl IntoResponse {
 }
 
 async fn home(State(app): State<Arc<App>>) -> Response {
-    page(app.results().and_then(|r| view::page(&r, None)))
+    page(app.results().and_then(|r| view::page(&r, None, None)))
 }
 
 async fn result(State(app): State<Arc<App>>, UrlPath(key): UrlPath<String>) -> Response {
     match app.results() {
         Ok(r) if r.position(&key).is_none() => not_found(),
-        r => page(r.and_then(|r| view::page(&r, Some(&key)))),
+        r => page(r.and_then(|r| view::page(&r, Some(&key), None))),
     }
+}
+
+/// Loading the address of a form again only shows the result.
+async fn back(State(app): State<Arc<App>>, UrlPath(key): UrlPath<String>) -> Response {
+    match app.results() {
+        Ok(r) if r.position(&key).is_some() => Redirect::to(&format!("../{key}")).into_response(),
+        _ => not_found(),
+    }
+}
+
+async fn answer(
+    State(app): State<Arc<App>>,
+    UrlPath(key): UrlPath<String>,
+    Form(sent): Form<Sent>,
+) -> Response {
+    app.change(&key, &sent, question::save)
+}
+
+async fn remove(
+    State(app): State<Arc<App>>,
+    UrlPath(key): UrlPath<String>,
+    Form(sent): Form<Sent>,
+) -> Response {
+    app.change(&key, &sent, question::remove)
 }
 
 async fn photo(
@@ -170,6 +212,41 @@ fn not_found() -> Response {
 }
 
 impl App {
+    /// Saves a change, writes the report and the calendar again, and goes to the
+    /// new result.
+    fn change(
+        &self,
+        key: &str,
+        sent: &Sent,
+        save: impl Fn(&Results, &Outcome, &Sent) -> Result<()>,
+    ) -> Response {
+        let old = match self.results() {
+            Ok(r) => r,
+            Err(e) => return page(Err(e)),
+        };
+        let Some(o) = old.position(key).map(|i| &old.outcomes[i]) else {
+            return not_found();
+        };
+        if let Err(e) = save(&old, o, sent) {
+            let html = view::page(&old, Some(key), Some((sent, format!("{e:#}"))));
+            return (StatusCode::UNPROCESSABLE_ENTITY, page(html)).into_response();
+        }
+        // The file can have the same size and time as before.
+        *self.last.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        let new = self.results().and_then(|r| {
+            output::write_all(&r.folder, &r.outcomes, r.today)?;
+            Ok(r)
+        });
+        match new {
+            Ok(r) => {
+                let i = question::find(&r.outcomes, &o.file, &o.id);
+                let next = i.map_or_else(|| "../../".into(), |i| format!("../{}", r.key(i)));
+                Redirect::to(&next).into_response()
+            }
+            Err(e) => page(Err(e)),
+        }
+    }
+
     /// Reads the documents again only if a file or the day has changed.
     fn results(&self) -> Result<Arc<Results>> {
         let today = (self.today)();
@@ -193,6 +270,7 @@ impl App {
             folder: self.folder.clone(),
             today,
             facts,
+            answers,
             outcomes,
         });
         *last = Some((stamp, Arc::clone(&results)));
@@ -233,10 +311,6 @@ impl Results {
 
     fn position(&self, key: &str) -> Option<usize> {
         (0..self.outcomes.len()).find(|i| self.key(*i) == key)
-    }
-
-    fn command(&self, o: &Outcome) -> Option<String> {
-        output::answer_command(o, &self.outcomes, &self.folder)
     }
 }
 

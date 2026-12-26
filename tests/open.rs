@@ -64,6 +64,41 @@ impl Open {
         (reply[9..12].parse().unwrap(), reply)
     }
 
+    /// Sends a form, as a page from `origin` would.
+    fn post(&self, path: &str, body: &str, origin: &str) -> (u16, String) {
+        let mut stream = TcpStream::connect(&self.host).unwrap();
+        let origin = if origin.is_empty() {
+            String::new()
+        } else {
+            format!("Origin: {origin}\r\n")
+        };
+        write!(
+            stream,
+            "POST {}{path} HTTP/1.1\r\nHost: {}\r\n{origin}Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            self.root, self.host, body.len()
+        )
+        .unwrap();
+        let mut reply = Vec::new();
+        stream.read_to_end(&mut reply).unwrap();
+        let reply = String::from_utf8_lossy(&reply).into_owned();
+        (reply[9..12].parse().unwrap(), reply)
+    }
+
+    /// Answers a question and follows to the new result. Returns its path and page.
+    fn answer(&self, result: &str, body: &str) -> (String, String) {
+        let own = format!("http://{}", self.host);
+        self.follow(self.post(result, body, &own))
+    }
+
+    fn follow(&self, (code, reply): (u16, String)) -> (String, String) {
+        assert_eq!(code, 303, "{reply}");
+        let to = reply.split("\r\nlocation: ").nth(1).unwrap();
+        let to = to.split("\r\n").next().unwrap().replace("../", "result/");
+        let (code, page) = self.get(&to);
+        assert_eq!(code, 200, "{to}: {page}");
+        (to, page)
+    }
+
     fn get(&self, path: &str) -> (u16, String) {
         self.ask("GET", &format!("{}{path}", self.root), &self.host)
     }
@@ -156,7 +191,7 @@ fn nobody_else_can_read_the_page() {
     for rule in [
         "content-security-policy: default-src 'none'",
         "frame-ancestors 'none'",
-        "referrer-policy: no-referrer",
+        "referrer-policy: same-origin",
         "cache-control: no-store",
         "cross-origin-resource-policy: same-origin",
     ] {
@@ -304,4 +339,158 @@ fn the_time_left_is_the_time_to_act() {
         "{page}"
     );
     assert_eq!(page.matches("data-days").count(), 1, "{page}");
+}
+
+const PHONE: &str = "Contract start date: 03/04/2026\nMinimum period: 24 months\n\
+You can cancel by giving 30 days' notice before the end of the minimum period.";
+
+fn phone() -> Value {
+    let f = |t: &str, value: &str, unit: Option<&str>, quote: &str| json!({"obligation_id": "phone", "type": t, "value": value, "unit": unit, "quote": quote});
+    json!([{"file": "phone.txt", "kind": "contract", "title": "Phone", "language": "en", "facts": [
+        f("start_date", "2026-04-03", None, "Contract start date: 03/04/2026"),
+        f("duration", "24", Some("months"), "Minimum period: 24 months"),
+        f("notice_period", "30", Some("days"), "30 days' notice before the end of the minimum period"),
+        f("notice_anchor", "end_of_term", None, "before the end of the minimum period")
+    ]}])
+}
+
+#[test]
+fn a_question_is_answered_and_taken_back() {
+    let open = Open::new(&[("phone.txt", PHONE)], Some(phone()));
+    let question = open.results()[0].clone();
+    let page = open.get(&question).1;
+    // Each choice says what it leads to.
+    assert!(
+        page.contains("value=\"2026-04-03\"") && page.contains("Cancel by 3 Mar 2028"),
+        "{page}"
+    );
+    assert!(
+        page.contains("value=\"2026-03-04\"") && page.contains("Cancel by 2 Feb 2028"),
+        "{page}"
+    );
+    assert!(
+        !open.folder.join("lastsafeday/answers.json").exists(),
+        "looking saves nothing"
+    );
+
+    let (path, page) = open.answer(
+        &format!("{question}/answer"),
+        "fact=start_date&value=2026-04-03",
+    );
+    assert!(
+        page.contains("Fri 3 Mar 2028") && page.contains("CHECK"),
+        "{page}"
+    );
+    assert!(!page.contains("READY"), "{page}");
+    assert!(page.contains("You answered: start date"), "{page}");
+    // The report and the calendar are the same as after an answer in the terminal.
+    let read =
+        |name: &str| std::fs::read_to_string(open.folder.join("lastsafeday").join(name)).unwrap();
+    assert!(read("report.html").contains("3 Mar 2028"));
+    assert!(read("deadlines.ics").contains("20280303"));
+
+    let (path, page) = open.answer(&format!("{path}/remove"), "fact=start_date");
+    assert_eq!(path, question);
+    assert!(page.contains("Which date is the start date?"), "{page}");
+    assert!(!page.contains("You answered"), "{page}");
+}
+
+#[test]
+fn every_kind_of_question_has_its_own_field() {
+    let mut facts = phone();
+    let all = facts[0]["facts"].as_array_mut().unwrap();
+    all[0]["value"] = json!("2026-04-03");
+    all[0]["quote"] = json!("Contract start date: 3 April 2026");
+    all.truncate(2);
+    all.push(json!({"obligation_id": "phone", "type": "auto_renews", "value": "true", "quote": "It renews automatically"}));
+    let text =
+        "Contract start date: 3 April 2026\nMinimum period: 24 months\nIt renews automatically.";
+    let open = Open::new(&[("phone.txt", text)], Some(facts));
+    let first = open.results()[0].clone();
+    let page = open.get(&first).1;
+    assert!(
+        page.contains("type=\"number\"") && page.contains("name=\"unit\""),
+        "{page}"
+    );
+    // What can't be used is said, and nothing is saved.
+    let own = format!("http://{}", open.host);
+    for body in [
+        "value=&unit=days",
+        "value=many&unit=days",
+        "value=0&unit=days",
+        "value=3&unit=moons",
+        "",
+    ] {
+        let (code, page) = open.post(&format!("{first}/answer"), body, &own);
+        assert_eq!(code, 422, "{body}: {page}");
+        assert!(
+            page.contains("role=\"alert\"") && page.contains("href=\"../../style.css\""),
+            "{page}"
+        );
+    }
+    assert!(!open.folder.join("lastsafeday/answers.json").exists());
+    let (_, page) = open.post(&format!("{first}/answer"), "value=many&unit=weeks", &own);
+    assert!(page.contains("value=\"weeks\" selected"), "{page}");
+    let (path, page) = open.answer(&format!("{first}/answer"), "value=6&unit=weeks");
+    for choice in [
+        "end_of_term",
+        "end_of_month",
+        "end_of_quarter",
+        "end_of_year",
+        "any_time",
+    ] {
+        assert!(page.contains(&format!("value=\"{choice}\"")), "{page}");
+    }
+    let (_, page) = open.answer(&format!("{path}/answer"), "value=end_of_term");
+    assert!(
+        page.contains("CHECK") && page.matches("You answered: ").count() >= 2,
+        "{page}"
+    );
+}
+
+#[test]
+fn a_question_in_the_words_of_the_ai_takes_any_fact() {
+    let facts = json!([{"file": "a.txt", "kind": "other", "title": "Letter", "language": "en",
+        "unclear": [{"obligation_id": "a", "question": "Does <b>it</b> end?"}]}]);
+    let open = Open::new(&[("a.txt", "Hello")], Some(facts));
+    let first = open.results()[0].clone();
+    let page = open.get(&first).1;
+    assert!(
+        page.contains("<select name=\"fact\"") && !page.contains("<b>it</b>"),
+        "{page}"
+    );
+    let own = format!("http://{}", open.host);
+    let (code, _) = open.post(&format!("{first}/answer"), "fact=nonsense&value=1", &own);
+    assert_eq!(code, 422);
+    let (_, page) = open.answer(&format!("{first}/answer"), "fact=end_date&value=2027-05-31");
+    assert!(
+        page.contains("31 May 2027") && page.contains("CHECK"),
+        "{page}"
+    );
+}
+
+#[test]
+fn another_website_cannot_answer() {
+    let open = Open::new(&[("phone.txt", PHONE)], Some(phone()));
+    let path = format!("{}/answer", open.results()[0]);
+    let body = "fact=start_date&value=2026-04-03";
+    let port = open.host.split_once(':').unwrap().1;
+    for origin in [
+        "",
+        "null",
+        "https://evil.example",
+        "http://127.0.0.1",
+        &format!("http://localhost:{port}"),
+    ] {
+        let (code, reply) = open.post(&path, body, origin);
+        assert_eq!(code, 404, "{origin}: {reply}");
+    }
+    let own = format!("http://{}", open.host);
+    assert_eq!(open.post("result/0000/answer", body, &own).0, 404);
+    // Opening an address must never change anything.
+    assert_eq!(
+        open.follow(open.get(&format!("{path}?{body}"))).0,
+        open.results()[0]
+    );
+    assert!(!open.folder.join("lastsafeday/answers.json").exists());
 }
