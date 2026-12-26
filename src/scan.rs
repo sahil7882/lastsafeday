@@ -3,7 +3,7 @@
 mod letters;
 mod quotes;
 
-use crate::ai::Reading;
+use crate::ai::{Reader, Reading};
 use crate::facts::{Document, FactsFile, Kind, Unclear};
 use crate::read::{self, Content};
 use crate::redact;
@@ -60,23 +60,31 @@ fn supported(name: &str) -> bool {
 pub fn scan(
     folder: &Path,
     files: &[String],
-    ai: &dyn Fn(&str) -> Result<Reading>,
+    ai: &dyn Reader,
     progress: &dyn Fn(usize, &str),
 ) -> FactsFile {
     let mut documents = Vec::new();
     let mut letters = Vec::new();
     for (i, file) in files.iter().enumerate() {
         progress(i + 1, file);
-        let source = read::read(folder, file);
+        let mut source = read::read(folder, file);
+        let mut problem = None;
+        if matches!(source.content, Content::Photo) {
+            match copy_photo(&folder.join(file), ai) {
+                Ok(text) => source.content = Content::Text(vec![text]),
+                Err(e) => problem = Some(format!("the photo couldn't be read: {e}")),
+            }
+        }
         let text = read::printable(file, &source);
         let reading = match source.content.clone() {
-            Content::Text(_) => ai(&text)
+            Content::Text(_) => ai
+                .read(&text)
                 .map(|mut r| {
                     quotes::repair(source, &mut r);
                     r
                 })
                 .map_err(|e| format!("the AI couldn't read it: {e}")),
-            Content::Photo => Err("scan can't read photos yet".into()),
+            Content::Photo => Err(problem.unwrap_or_default()),
             Content::Scan => Err("it is a scan without text, which scan can't read yet".into()),
             Content::Unreadable(why) => Err(why),
         };
@@ -88,6 +96,19 @@ pub fn scan(
     let mut facts = FactsFile { documents };
     redact::facts(&mut facts);
     facts
+}
+
+/// The copy is only used to report facts. `check` looks at the photo again, so
+/// nothing in it is ever confirmed.
+fn copy_photo(path: &Path, ai: &dyn Reader) -> Result<String> {
+    let heic = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("heic"));
+    ensure!(!heic, "scan can't open HEIC photos. Save it as JPEG");
+    let photo = std::fs::read(path)?;
+    let text = ai.copy(&photo)?;
+    ensure!(!text.trim().is_empty(), "no text was found in it");
+    Ok(text)
 }
 
 fn document(file: &str, r: Reading) -> Document {

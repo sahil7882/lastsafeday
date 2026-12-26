@@ -1,11 +1,12 @@
 //! Reads documents with a model on this computer, through Ollama. Nothing here
 //! may send a document to another computer.
 
-use super::INSTRUCTIONS;
 use super::form::{Reading, parse, schema};
+use super::{INSTRUCTIONS, Reader};
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use base64::{Engine, prelude::BASE64_STANDARD};
 use rig_core::completion::CompletionRequest;
-use rig_core::completion::message::StopReason;
+use rig_core::completion::message::{DocumentSourceKind, Image, Message, StopReason, UserContent};
 use rig_core::completion::options::Reasoning;
 use rig_core::providers::ollama::{OllamaConfig, extension::OllamaOptions};
 use rig_reqwest::{ReqwestClient, reqwest};
@@ -19,6 +20,9 @@ const TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const MAX_REPLY: u32 = 4096;
 const MIN_CONTEXT: u32 = 8192;
 const MAX_CONTEXT: u32 = 32768;
+
+const COPY: &str = "Copy all the text in this picture exactly as it is written, line by line. Write only the \
+text. Don't correct, translate, explain or leave out anything. If you can't read a word, write [unreadable].";
 
 #[derive(Debug)]
 pub struct Ollama {
@@ -61,18 +65,16 @@ impl Ollama {
         Ok(serde_json::from_str(&text)?)
     }
 
-    pub fn read(&self, document: &str) -> Result<Reading> {
+    fn ask(&self, request: CompletionRequest, context: u32) -> Result<String> {
         let config = OllamaConfig::new().with_base_url(&self.address);
         let model = config
             .connect(ReqwestClient::from(self.client.clone()))
             .native_completion(&self.model);
-        let request = CompletionRequest::new(format!("The document:\n\n{document}"))
-            .preamble(INSTRUCTIONS)
+        let request = request
             .temperature(0.0)
             .max_tokens(u64::from(MAX_REPLY))
             .reasoning(Reasoning::Off)
-            .output_schema(schema())
-            .provider_option(OllamaOptions::default().num_ctx(context_size(document)?))
+            .provider_option(OllamaOptions::default().num_ctx(context))
             // Without this, Ollama silently drops the start of a long document.
             .additional_params(json!({"truncate": false, "shift": false}));
         let reply = self
@@ -84,7 +86,29 @@ impl Ollama {
             StopReason::Length => bail!("its reply was too long"),
             other => bail!("it stopped early ({other:?})"),
         }
-        parse(&reply.text())
+        Ok(reply.text())
+    }
+}
+
+impl Reader for Ollama {
+    fn read(&self, document: &str) -> Result<Reading> {
+        let request = CompletionRequest::new(format!("The document:\n\n{document}"))
+            .preamble(INSTRUCTIONS)
+            .output_schema(schema());
+        parse(&self.ask(request, context_size(document)?)?)
+    }
+
+    fn copy(&self, photo: &[u8]) -> Result<String> {
+        let photo = UserContent::Image(Image {
+            data: DocumentSourceKind::Base64(BASE64_STANDARD.encode(photo)),
+            media_type: None,
+            detail: None,
+            native: None,
+        });
+        let message = Message::User {
+            content: vec![UserContent::text(COPY), photo],
+        };
+        self.ask(CompletionRequest::new(message), MIN_CONTEXT)
     }
 }
 

@@ -139,7 +139,7 @@ fn main() -> Result<()> {
             let progress = |n: usize, file: &str| {
                 println!("Reading {n} of {}: {}", files.len(), output::plain(file));
             };
-            let facts = quietly(|| scan::scan(&folder, &files, &|t| ollama.read(t), &progress));
+            let facts = quietly(|| scan::scan(&folder, &files, &ollama, &progress));
             save_facts(&path, &facts)?;
             println!();
             run_check(&path, now(today))

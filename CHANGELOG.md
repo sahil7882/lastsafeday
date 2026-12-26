@@ -2,6 +2,12 @@
 
 What changes for people who use lastsafeday. Before 1.0, a new middle number can change the facts format.
 
+## Unreleased
+
+- **`scan` reads photos** such as JPEG and PNG, if the model can. The result is CHECK or ANSWER, never READY. HEIC photos
+  and scanned PDFs can't be read yet.
+- A date in a photo that can be read two ways, such as 03/04/2026, is now asked about, also with the plugin.
+
 ## 0.1.1
 
 **Please update from 0.1.0, which can mark a wrong date READY.** Then check your documents again. Still experimental and
