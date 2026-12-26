@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Read documents</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+{% if progress.is_some() %}<noscript><meta http-equiv="refresh" content="3"></noscript>{% endif %}
+<script src="reading.js" defer></script>
+</head>
+<body class="reading">
+<header class="top"><h1><a href="./">Your deadlines</a></h1><p>{{ folder }}</p></header>
+<main{% if progress.is_some() %} data-running{% endif %}>
+{% if let Some(p) = progress %}
+<h2>Reading your documents</h2>
+<p class="far" role="status"><b data-done>{{ p.done }}</b> of {{ p.all }} read <span data-left>{{ p.left }}</span></p>
+<progress max="{{ p.all }}" value="{{ p.done }}">{{ p.done }} of {{ p.all }}</progress>
+<p>You can leave this page open and do something else. Your results stay as they are until every document is read.</p>
+<form method="post" action="read/stop"><button{% if p.stopping %} disabled{% endif %}>{% if p.stopping %}Stopping after this document{% else %}Stop{% endif %}</button></form>
+{% else %}
+<h2>Read your documents</h2>
+{% if finished %}<p role="status">All documents are read. <a href="./">See your deadlines</a></p>{% endif %}
+{% if !note.is_empty() %}<p class="problem" role="alert">{{ note }}</p>{% endif %}
+{% if files.is_empty() %}
+<p>Put PDF, Word or text files, or photos, into the folder “{{ folder }}”. Then load this page again.</p>
+{% else %}
+<p>The model {{ model }} reads them on this computer with Ollama. Nothing is sent anywhere. One document takes between
+20 seconds and a few minutes.</p>
+{% if replaces %}<p>This replaces the current results. Your answers and the dates you added stay. A copy of the old facts is kept.</p>{% endif %}
+<form method="post" action="read/start"><button class="primary">Read {{ files.len() }} document{% if files.len() != 1 %}s{% endif %}</button></form>
+{% endif %}
+{% endif %}
+{% if !files.is_empty() %}
+<ul class="files">
+{% for f in files %}<li class="{{ f.state }}">{{ f.name }}{% if f.state == "done" %} <span>read</span>{% else if f.state == "now" %} <span>reading</span>{% endif %}</li>
+{% endfor %}
+</ul>
+{% endif %}
+</main>
+</body>
+</html>

@@ -25,7 +25,7 @@
 
 <header class="top">
 <h1>{% if start %}Your deadlines{% else %}<a href="{{ root }}">Your deadlines</a>{% endif %}</h1>
-{% if !today.is_empty() %}<p>{{ folder }}<span>{{ today }}</span></p>{% endif %}
+{% if !today.is_empty() %}<p>{{ folder }}<span>{{ today }}</span><a href="{{ root }}read">{{ reading }}</a></p>{% endif %}
 </header>
 
 {% if let Some(d) = detail %}
@@ -136,9 +136,9 @@
 <p>Fix the file, then load this page again.</p>
 {% else if !read %}
 <h2>These documents haven't been read yet</h2>
-<p>Stop this program, then read them with a model on this computer:</p>
-<p class="command"><code>lastsafeday scan "FOLDER"</code></p>
-<p>Or ask Claude Code with the lastsafeday plugin. Then load this page again.</p>
+<p>A model on this computer can read them. Nothing is sent anywhere.</p>
+<p><a class="primary" href="{{ root }}read">Read documents</a></p>
+<p>Or ask Claude Code with the lastsafeday plugin, and load this page again.</p>
 {% else %}
 <h2>No deadlines found</h2>
 <p>You can save a date by hand:</p>

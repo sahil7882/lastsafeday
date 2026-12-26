@@ -1,5 +1,5 @@
 //! The page that `open` shows in the browser. It shows what `check` calculated.
-//! The only thing it can change are the user's answers.
+//! It can save the user's answers, and read the documents again.
 //!
 //! Other programs and websites on this computer must not be able to read the
 //! documents through it. So it listens only on this computer, every address
@@ -7,6 +7,7 @@
 
 mod document;
 mod question;
+mod reading;
 mod view;
 
 use crate::answers::{self, Answer};
@@ -22,6 +23,7 @@ use axum::routing::{get, post};
 use axum::{Form, Router};
 use jiff::civil::Date;
 use question::Sent;
+use reading::Reading;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -32,7 +34,8 @@ const ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 3
 // Under the SIL Open Font License, see fonts/OFL.txt.
 const GROTESK: &[u8] = include_bytes!("fonts/martian-grotesk.woff2");
 const SCRIPT: &str = include_str!("script.js");
-const POLICY: &str = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; \
+const READING: &str = include_str!("reading.js");
+const POLICY: &str = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; \
 base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 struct App {
@@ -40,6 +43,10 @@ struct App {
     /// What the browser has to send as the host, such as "127.0.0.1:50123".
     host: String,
     today: Box<dyn Fn() -> Date + Send + Sync>,
+    /// The model that reads documents, and the port of Ollama.
+    model: String,
+    port: u16,
+    reading: Reading,
     last: Mutex<Option<(Stamp, Arc<Results>)>>,
 }
 
@@ -60,6 +67,8 @@ type Stamp = (Date, Vec<Option<(u64, SystemTime)>>);
 pub fn serve(
     folder: PathBuf,
     today: Box<dyn Fn() -> Date + Send + Sync>,
+    model: String,
+    port: u16,
     ready: impl FnOnce(&str),
 ) -> Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -76,6 +85,9 @@ pub fn serve(
             folder,
             host,
             today,
+            model,
+            port,
+            reading: Reading::default(),
             last: Mutex::new(None),
         });
         ready(&address);
@@ -97,6 +109,11 @@ fn routes(secret: &str, app: Arc<App>) -> Router {
         .route("/result/{key}/answer", post(answer).get(back))
         .route("/result/{key}/remove", post(remove).get(back))
         .route("/photo/{key}/{number}", get(photo))
+        .route("/read", get(read))
+        .route("/read/state", get(read_state))
+        .route("/read/start", post(read_start))
+        .route("/read/stop", post(read_stop))
+        .route("/reading.js", get(|| asset("text/javascript", READING)))
         .route("/style.css", get(|| asset("text/css", STYLE)))
         .route("/icon.svg", get(|| asset("image/svg+xml", ICON)))
         .route("/grotesk.woff2", get(|| font(GROTESK)))
@@ -153,13 +170,13 @@ async fn font(bytes: &'static [u8]) -> impl IntoResponse {
 }
 
 async fn home(State(app): State<Arc<App>>) -> Response {
-    page(app.results().and_then(|r| view::page(&r, None, None)))
+    page(app.results().and_then(|r| view::page(&app, &r, None, None)))
 }
 
 async fn result(State(app): State<Arc<App>>, UrlPath(key): UrlPath<String>) -> Response {
     match app.results() {
         Ok(r) if r.position(&key).is_none() => not_found(),
-        r => page(r.and_then(|r| view::page(&r, Some(&key), None))),
+        r => page(r.and_then(|r| view::page(&app, &r, Some(&key), None))),
     }
 }
 
@@ -187,6 +204,24 @@ async fn remove(
     app.change(&key, &sent, question::remove)
 }
 
+async fn read(State(app): State<Arc<App>>) -> Response {
+    page(reading::page(&app))
+}
+
+async fn read_state(State(app): State<Arc<App>>) -> impl IntoResponse {
+    axum::Json(app.reading.progress())
+}
+
+async fn read_start(State(app): State<Arc<App>>) -> Redirect {
+    reading::start(&app);
+    Redirect::to("../read")
+}
+
+async fn read_stop(State(app): State<Arc<App>>) -> Redirect {
+    app.reading.stop();
+    Redirect::to("../read")
+}
+
 async fn photo(
     State(app): State<Arc<App>>,
     UrlPath((key, number)): UrlPath<(String, usize)>,
@@ -212,6 +247,22 @@ fn not_found() -> Response {
 }
 
 impl App {
+    /// The name of the folder, for the user.
+    fn name(&self) -> String {
+        let folder = self.folder.canonicalize().ok();
+        let name = folder.as_ref().and_then(|f| f.file_name());
+        name.map_or_else(String::new, |f| f.to_string_lossy().into_owned())
+    }
+
+    /// Checks again after a change, and writes the report and the calendar.
+    fn refresh(&self) -> Result<Arc<Results>> {
+        // A file can have the same size and time as before.
+        *self.last.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        let r = self.results()?;
+        output::write_all(&r.folder, &r.outcomes, r.today)?;
+        Ok(r)
+    }
+
     /// Saves a change, writes the report and the calendar again, and goes to the
     /// new result.
     fn change(
@@ -228,16 +279,10 @@ impl App {
             return not_found();
         };
         if let Err(e) = save(&old, o, sent) {
-            let html = view::page(&old, Some(key), Some((sent, format!("{e:#}"))));
+            let html = view::page(self, &old, Some(key), Some((sent, format!("{e:#}"))));
             return (StatusCode::UNPROCESSABLE_ENTITY, page(html)).into_response();
         }
-        // The file can have the same size and time as before.
-        *self.last.lock().unwrap_or_else(PoisonError::into_inner) = None;
-        let new = self.results().and_then(|r| {
-            output::write_all(&r.folder, &r.outcomes, r.today)?;
-            Ok(r)
-        });
-        match new {
+        match self.refresh() {
             Ok(r) => {
                 let i = question::find(&r.outcomes, &o.file, &o.id);
                 let next = i.map_or_else(|| "../../".into(), |i| format!("../{}", r.key(i)));

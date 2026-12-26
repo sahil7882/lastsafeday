@@ -94,9 +94,10 @@ lastsafeday open ~/Documents/contracts
 
 The horizon is lit from today until the last safe day. Choose a deadline to see the document it comes from, with the
 sentence marked. A hollow number means that you should check the date. You can answer the program's questions in the
-page. When you choose between given answers, you see what each one leads to first. Read or check the documents before
-you start. Only your computer can open the page, and it closes when you press Ctrl+C. `open` isn't in a release yet:
-build it from source as shown under [Install](#install).
+page. When you choose between given answers, you see what each one leads to first. **Read documents** starts the model
+on your computer, as `scan` does, and shows how far it is. The results are replaced only when every document is read.
+Only your computer can open the page, and it closes when you press Ctrl+C. `open` isn't in a release yet: build it
+from source as shown under [Install](#install).
 
 ## Use it without an AI
 
