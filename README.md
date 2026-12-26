@@ -93,9 +93,10 @@ lastsafeday open ~/Documents/contracts
 ![The page in the browser: 7 days left to cancel the gym contract. A horizon is lit from today until that day, with the other deadlines behind it. A line leads from the notice period to the marked sentence in the contract](docs/images/open.png)
 
 The horizon is lit from today until the last safe day. Choose a deadline to see the document it comes from, with the
-sentence marked. A hollow number means that you should check the date. The page only shows results, so read or
-check the documents first. Only your computer can open it, and it closes when you press Ctrl+C. `open` isn't in a
-release yet: build it from source as shown under [Install](#install).
+sentence marked. A hollow number means that you should check the date. You can answer the program's questions in the
+page. When you choose between given answers, you see what each one leads to first. Read or check the documents before
+you start. Only your computer can open the page, and it closes when you press Ctrl+C. `open` isn't in a release yet:
+build it from source as shown under [Install](#install).
 
 ## Use it without an AI
 

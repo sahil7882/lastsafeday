@@ -5,7 +5,8 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
 ## Unreleased
 
 - **See your deadlines in the browser:** `lastsafeday open FOLDER` shows each result next to its document, with the
-  sentence it is based on marked. Only your computer can open the page.
+  sentence it is based on marked. You can answer its questions there, and see what each answer leads to first. Only your
+  computer can open the page.
 - **Fixed a wrong READY date for scans with a text layer:** many scanners add the text they recognized as invisible text,
   and it can have wrong digits. Results from such PDFs are now CHECK. So are PDFs with a picture that covers half a page.
 

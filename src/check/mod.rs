@@ -12,6 +12,9 @@ use crate::verify::Checked;
 use calculate::Calculator;
 use jiff::civil::Date;
 
+/// How the note about an answer begins.
+pub const USES_ANSWER: &str = "This uses your answer for";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Status {
     Ready,

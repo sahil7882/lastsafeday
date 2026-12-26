@@ -38,13 +38,16 @@ pub fn results(
     answers: &[Answer],
     today: Date,
 ) -> Result<Vec<Outcome>> {
-    let mut all = facts.map_or_else(Vec::new, |f| {
-        quietly(|| check::run(f, answers, &|name| read::read(folder, name), today))
-    });
+    let mut all = facts.map_or_else(Vec::new, |f| check(folder, f, answers, today));
     let added = added::load(folder)?;
     all.extend(added.iter().map(|a| added::outcome(a, today)));
     all.sort_by_key(|o| (o.date.is_none(), o.date));
     Ok(all)
+}
+
+/// The results for the documents alone.
+pub fn check(folder: &Path, facts: &FactsFile, answers: &[Answer], today: Date) -> Vec<Outcome> {
+    quietly(|| check::run(facts, answers, &|name| read::read(folder, name), today))
 }
 
 /// Damaged files are reported in the results, not as a crash message.

@@ -58,7 +58,7 @@ pub fn place(file: &str, page: Option<u32>) -> String {
 
 /// The command that answers a result's question. Ids and file names come from the
 /// AI's input, so there is none if they could mean something to a shell.
-pub(crate) fn answer_command(o: &Outcome, all: &[Outcome], folder: &Path) -> Option<String> {
+fn answer_command(o: &Outcome, all: &[Outcome], folder: &Path) -> Option<String> {
     let safe = |s: &str, extra: &str| {
         s.starts_with(|c: char| c.is_ascii_alphanumeric())
             && s.chars()

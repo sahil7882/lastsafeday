@@ -58,7 +58,7 @@ h1 a { text-decoration: none; }
 .top p { font-size: 12px; color: var(--muted); }
 .top p span { margin-left: 24px; color: var(--second); }
 
-.readout { position: absolute; top: 64px; left: var(--edge); width: 340px; max-height: calc(var(--hero) - 72px); overflow-y: auto; view-transition-name: readout; }
+.readout { position: absolute; top: 64px; left: calc(var(--edge) - 6px); width: 352px; padding: 0 6px 6px; max-height: calc(var(--hero) - 72px); overflow-y: auto; view-transition-name: readout; }
 .readout h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 18px; line-height: 24px; }
 .count { display: flex; align-items: baseline; gap: 12px; margin-top: 8px; white-space: nowrap; }
 .count b { font-size: clamp(72px, min(12vw, 19vh), 152px); line-height: 0.95; font-weight: 200; font-stretch: 75%; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; color: var(--white-hot); }
@@ -70,9 +70,34 @@ h1 a { text-decoration: none; }
 .until { margin-top: 12px; color: var(--second); }
 .until strong { display: block; font-size: 18px; line-height: 24px; color: var(--text); }
 .question { margin-top: 12px; font-size: 24px; line-height: 32px; font-weight: 200; }
-.question.long { font-size: 16px; line-height: 24px; font-weight: 300; }
-.options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.options li { padding: 4px 12px; border: 1px solid #9fd8ff66; border-radius: 8px; color: var(--signal); }
+.question.long { font-size: 14px; line-height: 20px; font-weight: 300; }
+/* Answering. Blue is the color of a question, wherever it is. */
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.answer { margin-top: 16px; }
+.answer button, .answer input, .answer select { min-height: 40px; padding: 8px 12px; border: 1px solid #9fd8ff66; border-radius: 8px; background: var(--deep); transition: background-color 160ms var(--ease), border-color 160ms var(--ease); }
+.answer button { color: var(--signal); }
+.answer button:hover, .answer button:focus-visible { background: #16232c; border-color: var(--signal); }
+.answer button:active { transform: scale(0.98); }
+.answer button b { display: block; }
+.answer button span { display: block; font-stretch: 87%; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--second); }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.choices button { flex: 1 1 148px; text-align: left; }
+.many button { flex: none; min-height: 32px; padding: 4px 12px; font-size: 13px; }
+.many button span { display: none; }
+.then { min-height: 20px; margin-top: 8px; font-size: 13px; line-height: 20px; color: var(--second); }
+.fields { display: flex; flex-wrap: wrap; gap: 8px; }
+.fields input { flex: 1 1 96px; min-width: 0; }
+.fields select { flex: 1 1 128px; min-width: 0; }
+.problem { margin-bottom: 12px; font-size: 13px; line-height: 20px; color: var(--ember); }
+.given { margin-top: 16px; padding-left: 24px; }
+.given form { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.given li + li { margin-top: 8px; }
+.given span { color: var(--second); }
+.given span { flex: 1 1 0; }
+.given b { display: block; color: var(--text); }
+.given button { padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px; background: none; font-size: 12px; color: var(--second); transition: color 160ms var(--ease), border-color 160ms var(--ease); }
+.given button:hover { color: var(--text); border-color: var(--second); }
 
 /* The work below the horizon */
 .list { padding: 24px; }
@@ -144,7 +169,7 @@ mark.main, mark.lit { background: var(--sun); }
   :root { --edge: 16px; --hero: 380px; }
   .start:not(.empty) main, .start .documents, .result .list { display: none; }
   .result .back { display: inline-block; }
-  .readout { width: auto; right: 16px; }
+  .readout { width: auto; right: 10px; }
   #beacons a span, .top p { display: none; }
   .count b { font-size: 88px; }
   .long .count b { font-size: 72px; }

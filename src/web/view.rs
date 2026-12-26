@@ -2,7 +2,8 @@
 
 use super::Results;
 use super::document::{self, Shown};
-use crate::check::{Action, Outcome, Status};
+use super::question::{self, Form, Given, Kind, Sent};
+use crate::check::{Action, Outcome, Status, USES_ANSWER};
 use crate::dates::show;
 use crate::output::{place, status_word};
 use anyhow::Result;
@@ -41,8 +42,8 @@ struct Detail {
     /// How far away the date is, such as "7" and "days left".
     count: String,
     unit: &'static str,
-    options: Vec<String>,
-    command: Option<String>,
+    form: Option<Form>,
+    given: Vec<Given>,
     notes: Vec<String>,
     reminders: Vec<String>,
     /// Whether the program found every fact in the document.
@@ -77,7 +78,8 @@ struct App<'a> {
     detail: Option<Detail>,
 }
 
-pub fn page(r: &Results, key: Option<&str>) -> Result<String> {
+/// `failed` is an answer that couldn't be saved, and why.
+pub fn page(r: &Results, key: Option<&str>, failed: Option<(&Sent, String)>) -> Result<String> {
     let mut groups = [
         ("Needs your answer", vec![]),
         ("Coming up", vec![]),
@@ -116,14 +118,19 @@ pub fn page(r: &Results, key: Option<&str>) -> Result<String> {
     let folder = r.folder.canonicalize().ok();
     let folder = folder.as_ref().and_then(|f| f.file_name());
     Ok(App {
-        root: if key.is_some() { "../" } else { "" },
+        // The page after a failed answer has a longer address.
+        root: match (key, &failed) {
+            (None, _) => "",
+            (_, None) => "../",
+            _ => "../../",
+        },
         folder: folder.map_or_else(String::new, |f| f.to_string_lossy().into_owned()),
         today: show(r.today),
         read: r.facts.is_some(),
         problem: None,
         start: key.is_none(),
         groups: groups.collect(),
-        detail: selected.map(|i| detail(r, i)),
+        detail: selected.map(|i| detail(r, i, failed)),
     }
     .render()?)
 }
@@ -154,7 +161,7 @@ fn group(r: &Results, o: &Outcome) -> usize {
 
 /// The last day to act. That isn't always the date of the result: a contract
 /// that you can leave with notice ends later, or has no last day at all.
-fn last_day(o: &Outcome) -> Option<Date> {
+pub fn last_day(o: &Outcome) -> Option<Date> {
     match o.action {
         _ if o.status == Status::Answer => None,
         Action::EndsIfNoticeToday => o.notice_by,
@@ -163,7 +170,7 @@ fn last_day(o: &Outcome) -> Option<Date> {
 }
 
 /// What the result says, as a label and a date. A question has no date.
-fn answer(o: &Outcome) -> (String, Option<Date>) {
+pub fn answer(o: &Outcome) -> (String, Option<Date>) {
     match (o.status, last_day(o), &o.question) {
         (Status::Answer, _, Some(q)) => (q.text.clone(), None),
         (_, day @ Some(_), _) if o.action == Action::EndsIfNoticeToday => {
@@ -175,7 +182,7 @@ fn answer(o: &Outcome) -> (String, Option<Date>) {
     }
 }
 
-fn days(date: Date, today: Date) -> Option<i64> {
+pub fn days(date: Date, today: Date) -> Option<i64> {
     Some(i64::from(today.until(date).ok()?.get_days()))
 }
 
@@ -194,7 +201,7 @@ fn capital(s: &str) -> String {
     format!("{first}{}", chars.as_str())
 }
 
-fn detail(r: &Results, i: usize) -> Detail {
+fn detail(r: &Results, i: usize, failed: Option<(&Sent, String)>) -> Detail {
     let o = &r.outcomes[i];
     let documents = document::show(r, o);
     let marked = |n: usize| {
@@ -214,7 +221,12 @@ fn detail(r: &Results, i: usize) -> Detail {
         .map(|(n, e)| Fact {
             label: e.label,
             value: e.value.clone(),
-            quote: e.quote.clone(),
+            // An answer has no quote, only its value.
+            quote: if e.quote == e.value {
+                String::new()
+            } else {
+                e.quote.clone()
+            },
             place: place(&e.file, e.page),
             confirmed: e.confirmed,
             mark: marked(n).then_some(n),
@@ -245,12 +257,15 @@ fn detail(r: &Results, i: usize) -> Detail {
             Some(d) if d < 0 => "days ago",
             _ => "days left",
         },
-        options: o
-            .question
-            .as_ref()
-            .map_or_else(Vec::new, |q| q.options.clone()),
-        command: r.command(o),
-        notes: o.notes.clone(),
+        form: question::form(r, o, failed),
+        given: question::given(r, o),
+        // The page shows the answers themselves, with a way to change them.
+        notes: o
+            .notes
+            .iter()
+            .filter(|n| !n.starts_with(USES_ANSWER))
+            .cloned()
+            .collect(),
         reminders: o
             .reminders
             .iter()
