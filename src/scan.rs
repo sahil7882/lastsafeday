@@ -69,12 +69,21 @@ pub fn scan(
         progress(i + 1, file);
         let mut source = read::read(folder, file);
         let path = folder.join(file);
-        let copied = match source.content {
+        let copied = match &source.content {
             Content::Photo => Some(copy_photo(&path, ai)),
-            Content::Scan => Some(copy_pages(&path, ai)),
+            Content::Scan => Some(copy_pages(&path, &source.scanned, ai)),
+            Content::Text(pages) if !source.scanned.is_empty() => {
+                // If this fails, the text is still used. `check` says which
+                // pages are pictures either way.
+                let copy = copy_pages(&path, &source.scanned, ai);
+                copy.ok().map(|c| Ok(add(pages, &source.scanned, &c)))
+            }
             _ => None,
         };
         if let Some(copied) = copied {
+            if copied.is_ok() {
+                source.scanned.clear();
+            }
             source.content = match copied {
                 Ok(pages) => Content::Text(pages),
                 Err(e) => Content::Unreadable(format!("the text couldn't be copied from it: {e}")),
@@ -113,9 +122,20 @@ fn copy_photo(path: &Path, ai: &dyn Reader) -> Result<Vec<String>> {
     copy(vec![vec![photo]], ai)
 }
 
+fn add(pages: &[String], scanned: &[usize], copied: &[String]) -> Vec<String> {
+    let mut pages = pages.to_vec();
+    for (i, text) in scanned.iter().zip(copied) {
+        pages[*i] += &format!("\n{text}");
+    }
+    pages
+}
+
 /// All pages or none: a page that is left out could have the date that matters.
-fn copy_pages(path: &Path, ai: &dyn Reader) -> Result<Vec<String>> {
-    copy(read::scanned_pages(path).map_err(|why| anyhow!(why))?, ai)
+fn copy_pages(path: &Path, scanned: &[usize], ai: &dyn Reader) -> Result<Vec<String>> {
+    copy(
+        read::page_pictures(path, scanned).map_err(|why| anyhow!(why))?,
+        ai,
+    )
 }
 
 fn copy(pages: Vec<Vec<Vec<u8>>>, ai: &dyn Reader) -> Result<Vec<String>> {

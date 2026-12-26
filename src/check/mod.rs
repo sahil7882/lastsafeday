@@ -122,7 +122,13 @@ pub fn run(
     }
     for (i, d) in docs.iter().enumerate() {
         if !groups.iter().any(|g| g.docs.contains(&i)) {
-            out.push(empty(d, checked[i].problem.clone()));
+            out.push(empty(
+                d,
+                checked[i]
+                    .problem
+                    .clone()
+                    .or(checked[i].missing_pages(&d.file)),
+            ));
         }
     }
     name_parts(&mut out);

@@ -72,14 +72,17 @@ fn check_answered(
         Some((_, "PHOTO")) => Source {
             content: Content::Photo,
             paged: false,
+            scanned: vec![],
         },
         Some((_, t)) => Source {
             content: Content::Text(vec![t.to_string()]),
             paged: false,
+            scanned: vec![],
         },
         None => Source {
             content: Content::Unreadable("missing".into()),
             paged: false,
+            scanned: vec![],
         },
     };
     run(&FactsFile { documents }, answers, &read, today)
