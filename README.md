@@ -84,6 +84,19 @@ It writes `facts.json` to the folder. To read the documents again, add `--replac
 `--model NAME`. `scan` reads photos and scanned PDFs if the model can, but never marks them READY. It can't
 read HEIC photos. If it isn't clear which contract a letter changes, it asks.
 
+## See the results in the browser
+
+```bash
+lastsafeday open ~/Documents/contracts
+```
+
+![The page in the browser: 7 days left to cancel the gym contract. A horizon is lit from today until that day, with the other deadlines behind it. A line leads from the notice period to the marked sentence in the contract](docs/images/open.png)
+
+The horizon is lit from today until the last safe day. Choose a deadline to see the document it comes from, with the
+sentence marked. A hollow number means that you should check the date. The page only shows results, so read or
+check the documents first. Only your computer can open it, and it closes when you press Ctrl+C. `open` isn't in a
+release yet: build it from source as shown under [Install](#install).
+
 ## Use it without an AI
 
 See it work on ten made-up cases, with no AI and no documents of your own:
@@ -142,8 +155,8 @@ It reads PDF, Word (`.docx`) and text files. Dates from photos and scans are alw
 
 ## Privacy
 
-- The program works on your computer. Its only network connection is to Ollama on the same computer, when you use
-  `scan`. It refuses models that Ollama runs on its own servers.
+- The program works on your computer. It connects only to Ollama on the same computer, when you use `scan`. `open` shows
+  a page that only your computer can reach, at an address with a new secret each time. It refuses models that Ollama runs on its own servers.
 - With the plugin, Claude Code sends the documents it reads to Anthropic, under the terms of your Claude account.
   Leave out anything you don't want to send.
 - ID numbers are removed from `facts.json` when you check it, and from reports, calendars and letters. They are found

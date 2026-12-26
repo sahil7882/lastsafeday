@@ -1,0 +1,122 @@
+{%- macro shape(status) -%}
+<svg class="shape {{ status }}" viewBox="0 0 16 16" aria-hidden="true">
+{%- if status == "READY" -%}<circle cx="8" cy="8" r="5"/>
+{%- else if status == "CHECK" -%}<circle cx="8" cy="8" r="4.25" class="line"/>
+{%- else -%}<path d="M8 2.5 13.5 8 8 13.5 2.5 8Z" class="line"/>
+{%- endif -%}
+</svg>
+{%- endmacro -%}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>{% if let Some(d) = detail %}{% if !start %}{{ d.title }}, {% endif %}{% endif %}Your deadlines</title>
+<link rel="icon" href="{{ root }}icon.svg">
+<link rel="preload" href="{{ root }}grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ root }}style.css">
+<script src="{{ root }}script.js" defer></script>
+</head>
+<body class="{% if start %}start{% else %}result{% endif %}{% if detail.is_none() %} empty{% endif %}">
+<a class="skip" href="#details">Skip to the details</a>
+<canvas id="horizon" aria-hidden="true"></canvas>
+<div id="beacons" aria-hidden="true"></div>
+
+<header class="top">
+<h1>{% if start %}Your deadlines{% else %}<a href="{{ root }}">Your deadlines</a>{% endif %}</h1>
+{% if !today.is_empty() %}<p>{{ folder }}<span>{{ today }}</span></p>{% endif %}
+</header>
+
+{% if let Some(d) = detail %}
+<section class="readout {{ d.status }}{% if d.lasting %} lasting{% endif %}{% if d.long %} long{% endif %}" aria-labelledby="title">
+<h2 id="title">{{ d.title }}</h2>
+{% if !d.count.is_empty() %}
+<p class="count"><b>{{ d.count }}</b> <span>{{ d.unit }}</span></p>
+<p class="until"><span>{{ d.label }}</span> <strong>{{ d.date }}</strong></p>
+{% else %}
+<p class="question{% if d.label.len() > 80 %} long{% endif %}">{{ d.label }}</p>
+{% if !d.options.is_empty() %}<ul class="options">{% for o in d.options %}<li>{{ o }}</li>{% endfor %}</ul>{% endif %}
+{% endif %}
+</section>
+{% endif %}
+
+<nav class="list" aria-label="Deadlines" tabindex="0">
+{% for g in groups %}
+<section>
+<h2>{{ g.name }}</h2>
+<ul>
+{% for r in g.rows %}
+<li><a href="{{ root }}result/{{ r.key }}"{% if let Some(n) = r.days %} data-days="{{ n }}"{% endif %} data-status="{{ r.status }}"{% if r.selected %} aria-current="page"{% endif %}>
+{% call shape(r.status) %}{% endcall %}
+<span class="name">{{ r.title }}{% if !r.date.is_empty() %}<span class="quiet">, {{ r.status }}</span>{% endif %}</span>
+<span class="when">{% if r.date.is_empty() %}{{ r.status }}{% else %}{{ r.date }}{% endif %}</span>
+<span class="what">{{ r.label }}{% if r.status == "CHECK" %}, check it{% endif %}</span>
+</a></li>
+{% endfor %}
+</ul>
+</section>
+{% endfor %}
+<footer>Not legal advice. It doesn't know your local consumer law, and it never sends or cancels anything.</footer>
+</nav>
+
+{% if let Some(d) = detail %}
+<main id="details" tabindex="0" aria-labelledby="title">
+<a class="back" href="{{ root }}">All deadlines</a>
+<p class="status {{ d.status }}">{% call shape(d.status) %}{% endcall %}<b>{{ d.status }}</b> <span>{{ d.meaning }}</span></p>
+{% if !d.notes.is_empty() %}<ul class="notes">{% for n in d.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+{% if let Some(c) = d.command %}<p class="command">To answer, run this in a terminal <code>{{ c }}</code></p>{% endif %}
+{% if !d.facts.is_empty() %}
+<h3>{% if !d.confirmed %}Reported from the document{% else %}Traced to {% if let Some(p) = d.other_party %}the words of {{ p }}{% else %}the document{% endif %}{% endif %}</h3>
+<ol class="facts">
+{% for f in d.facts %}
+<li{% if !f.confirmed %} class="open"{% endif %}>
+<p class="fact">{{ f.label }}</p>
+{% if !f.value.is_empty() %}<p class="value">{{ f.value }}</p>{% endif %}
+{% if !f.quote.is_empty() %}<p class="quote">{% if let Some(m) = f.mark %}<a href="{{ root }}result/{{ d.key }}#q{{ m }}" data-mark="q{{ m }}">{{ f.quote }}</a>{% else %}{{ f.quote }}{% endif %}</p>{% endif %}
+<p class="place">{{ f.place }}{% if !f.confirmed %}, not confirmed by the program{% endif %}</p>
+</li>
+{% endfor %}
+</ol>
+{% endif %}
+{% if !d.reminders.is_empty() %}<p class="reminders">Reminders in the calendar file: {{ d.reminders|join(", ") }}</p>{% endif %}
+</main>
+<div class="documents" role="region" aria-label="Documents" tabindex="0">
+{% for doc in d.documents %}
+<article>
+<h3>{{ doc.name }}</h3>
+{% if let Some(n) = doc.note %}<p class="missing">{{ n }}</p>{% endif %}
+{% if let Some(n) = doc.photo %}<img src="{{ root }}photo/{{ d.key }}/{{ n }}" alt="The photo {{ doc.name }}">{% endif %}
+{% for p in doc.pages %}
+<section class="sheet">
+{% if let Some(n) = p.number %}<h4>{{ n }}</h4>{% endif %}
+{% if let Some(n) = p.note %}<p class="missing">{{ n }}</p>{% endif %}
+{% if !p.parts.is_empty() %}<div class="text">{% for t in p.parts %}{% if t.marked %}{% for q in t.quotes %}<span id="q{{ q }}"></span>{% endfor %}<mark{% if t.main %} class="main"{% endif %}>{{ t.text }}</mark>{% else %}{{ t.text }}{% endif %}{% endfor %}</div>{% endif %}
+</section>
+{% endfor %}
+</article>
+{% else %}
+<p class="missing">There is no document for this date.</p>
+{% endfor %}
+</div>
+<svg id="beam" aria-hidden="true"><path/><circle r="3"/><circle r="3"/></svg>
+{% else %}
+<main id="details" tabindex="0">
+{% if let Some(p) = problem %}
+<h2>The results can't be shown</h2>
+<p>{{ p }}</p>
+<p>Fix the file, then load this page again.</p>
+{% else if !read %}
+<h2>These documents haven't been read yet</h2>
+<p>Stop this program, then read them with a model on this computer:</p>
+<p class="command"><code>lastsafeday scan "FOLDER"</code></p>
+<p>Or ask Claude Code with the lastsafeday plugin. Then load this page again.</p>
+{% else %}
+<h2>No deadlines found</h2>
+<p>You can save a date by hand:</p>
+<p class="command"><code>lastsafeday add "Passport" 2031-05-02 --folder "FOLDER"</code></p>
+{% endif %}
+</main>
+{% endif %}
+</body>
+</html>

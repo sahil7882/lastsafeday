@@ -86,6 +86,8 @@ pub struct Outcome {
     pub date: Option<Date>,
     /// The end of the term that a "cancel by" date belongs to.
     pub term_end: Option<Date>,
+    /// The last day to give notice for `date`, if there is one and it isn't past.
+    pub notice_by: Option<Date>,
     pub notes: Vec<String>,
     pub question: Option<Question>,
     /// The fact behind the deadline comes first.
@@ -172,6 +174,7 @@ fn empty(d: &Document, notes: Vec<String>) -> Outcome {
         action: Action::Unknown,
         date: None,
         term_end: None,
+        notice_by: None,
         notes,
         question: Some(Question {
             text,

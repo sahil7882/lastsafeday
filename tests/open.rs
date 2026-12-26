@@ -1,0 +1,307 @@
+//! Runs `open` and asks for its pages as a browser would, and as an attacker would.
+
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct Open {
+    folder: PathBuf,
+    program: Child,
+    host: String,
+    /// The start of every address, such as "/0123.../".
+    root: String,
+}
+
+impl Open {
+    fn new(files: &[(&str, &str)], facts: Option<Value>) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let folder = std::env::temp_dir().join(format!(
+            "lastsafeday-open-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, text) in files {
+            std::fs::write(folder.join(name), text).unwrap();
+        }
+        if let Some(documents) = facts {
+            let text = json!({ "documents": documents }).to_string();
+            std::fs::write(folder.join("facts.json"), text).unwrap();
+        }
+        let mut program = Command::new(env!("CARGO_BIN_EXE_lastsafeday"))
+            .args(["open", "--no-browser", "--today", "2026-12-10"])
+            .arg(&folder)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(program.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let address = line.trim().split_once("http://").unwrap().1;
+        let (host, path) = address.split_once('/').unwrap();
+        Self {
+            folder,
+            program,
+            host: host.into(),
+            root: format!("/{path}"),
+        }
+    }
+
+    fn ask(&self, method: &str, path: &str, host: &str) -> (u16, String) {
+        let mut stream = TcpStream::connect(&self.host).unwrap();
+        write!(
+            stream,
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut reply = Vec::new();
+        stream.read_to_end(&mut reply).unwrap();
+        let reply = String::from_utf8_lossy(&reply).into_owned();
+        (reply[9..12].parse().unwrap(), reply)
+    }
+
+    fn get(&self, path: &str) -> (u16, String) {
+        self.ask("GET", &format!("{}{path}", self.root), &self.host)
+    }
+
+    /// The addresses of all results, in order.
+    fn results(&self) -> Vec<String> {
+        let page = self.get("").1;
+        let links = page.split("<a href=\"").skip(1);
+        let links = links.map(|l| l.split('"').next().unwrap().to_string());
+        links
+            .filter(|l| l.starts_with("result/") && !l.contains('#'))
+            .collect()
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        let _ = self.program.kill();
+        let _ = self.program.wait();
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+fn document(file: &str, kind: &str, title: &str, fact: (&str, &str, &str)) -> Value {
+    let (t, value, quote) = fact;
+    json!({"file": file, "kind": kind, "title": title, "language": "en",
+        "facts": [{"obligation_id": "a", "type": t, "value": value, "quote": quote}]})
+}
+
+fn contract() -> (Vec<(&'static str, &'static str)>, Value) {
+    let text = "Rules & more\nThe contract ends\non 31 May 2027. Pay on time.";
+    let quote = "The contract ends on 31 May 2027";
+    let d = document(
+        "a.txt",
+        "contract",
+        "Gym",
+        ("end_date", "2027-05-31", quote),
+    );
+    (vec![("a.txt", text)], json!([d]))
+}
+
+#[test]
+fn a_result_is_shown_with_its_sentence_marked() {
+    let (files, facts) = contract();
+    let open = Open::new(&files, Some(facts));
+    let (code, page) = open.get("");
+    assert_eq!(code, 200);
+    for part in ["Gym", "31 May 2027", "READY", "Coming up"] {
+        assert!(page.contains(part), "{page}");
+    }
+    let results = open.results();
+    let (code, page) = open.get(&results[0]);
+    assert_eq!(code, 200);
+    let marked = "Rules &#38; more\n<span id=\"q0\"></span><mark class=\"main\">The contract ends\non 31 May 2027</mark>. Pay on time.";
+    assert!(page.contains(marked), "{page}");
+    assert!(page.contains(&format!("{}#q0", results[0])), "{page}");
+    for asset in ["style.css", "script.js", "icon.svg", "grotesk.woff2"] {
+        assert_eq!(open.get(asset).0, 200, "{asset}");
+    }
+}
+
+#[test]
+fn nobody_else_can_read_the_page() {
+    let (files, facts) = contract();
+    let open = Open::new(&files, Some(facts));
+    let root = open.root.clone();
+    let port = open.host.split_once(':').unwrap().1;
+    let wrong = format!("/{}/", "0".repeat(root.len() - 2));
+    for (method, path, host) in [
+        ("GET", "/", open.host.as_str()),
+        ("GET", wrong.as_str(), open.host.as_str()),
+        ("GET", "/style.css", open.host.as_str()),
+        // Another website that points its name at this computer.
+        ("GET", root.as_str(), "evil.example"),
+        ("GET", root.as_str(), &format!("evil.example:{port}")),
+        ("GET", root.as_str(), "127.0.0.1"),
+        ("GET", root.as_str(), ""),
+        ("POST", root.as_str(), open.host.as_str()),
+    ] {
+        let (code, reply) = open.ask(method, path, host);
+        assert!(
+            code == 404 || code == 405,
+            "{method} {path} {host}: {reply}"
+        );
+        assert!(!reply.contains("Gym"), "{reply}");
+        assert!(!reply.contains(root.trim_matches('/')), "{reply}");
+    }
+    let (_, page) = open.get("");
+    let head = page.split("\r\n\r\n").next().unwrap().to_lowercase();
+    for rule in [
+        "content-security-policy: default-src 'none'",
+        "frame-ancestors 'none'",
+        "referrer-policy: no-referrer",
+        "cache-control: no-store",
+        "cross-origin-resource-policy: same-origin",
+    ] {
+        assert!(head.contains(rule), "{head}");
+    }
+    assert!(!head.contains("access-control-allow"), "{head}");
+    // Every start has another secret.
+    let (files, facts) = contract();
+    assert_ne!(Open::new(&files, Some(facts)).root, root);
+}
+
+#[test]
+fn only_files_of_a_result_in_the_folder_are_shown() {
+    let photo = ("end_date", "2027-05-31", "ends on 31 May 2027");
+    let outside =
+        std::env::temp_dir().join(format!("lastsafeday-outside-{}.jpg", std::process::id()));
+    std::fs::write(&outside, "SECRET").unwrap();
+    let name = format!("../{}", outside.file_name().unwrap().to_str().unwrap());
+    let facts = json!([
+        document("in.jpg", "contract", "Inside", photo),
+        document(&name, "contract", "Outside", photo),
+        document("id.jpg", "id", "Card", photo)
+    ]);
+    let files = [
+        ("in.jpg", "PICTURE"),
+        ("id.jpg", "NUMBER"),
+        ("other.jpg", "OTHER"),
+    ];
+    let open = Open::new(&files, Some(facts));
+    let mut shown = Vec::new();
+    for r in open.results() {
+        for n in ["0", "1", "x", "..%2F..%2Fother.jpg"] {
+            let (code, reply) = open.get(&format!("{}/{n}", r.replace("result", "photo")));
+            assert!(
+                !["SECRET", "NUMBER", "OTHER"]
+                    .iter()
+                    .any(|s| reply.contains(s)),
+                "{reply}"
+            );
+            if code == 200 {
+                assert!(
+                    reply.contains("image/jpeg") && reply.contains("PICTURE"),
+                    "{reply}"
+                );
+                shown.push(r.clone());
+            }
+        }
+    }
+    std::fs::remove_file(outside).unwrap();
+    assert_eq!(shown.len(), 1);
+    for path in [
+        "facts.json",
+        "in.jpg",
+        "../facts.json",
+        "result/x",
+        "photo/x/0",
+        "result/%2e%2e%2ffacts.json",
+    ] {
+        assert_eq!(open.get(path).0, 404, "{path}");
+    }
+}
+
+#[test]
+fn id_numbers_and_markup_never_reach_the_page() {
+    let id = "Passport No. 533380006 Date of expiry 2 May 2031";
+    let evil = "<script>alert(1)</script> The contract ends on 31 May 2027</mark>";
+    let facts = json!([
+        document(
+            "p.txt",
+            "id",
+            "Passport 533380006",
+            ("expiry_date", "2031-05-02", id)
+        ),
+        document(
+            "e.txt",
+            "contract",
+            "<b onload=x>",
+            ("end_date", "2027-05-31", "The contract ends on 31 May 2027")
+        )
+    ]);
+    let open = Open::new(&[("p.txt", id), ("e.txt", evil)], Some(facts));
+    let results = open.results();
+    assert_eq!(results.len(), 2);
+    for r in results {
+        let (_, page) = open.get(&r);
+        assert!(!page.contains("533380006"), "{page}");
+        assert!(
+            !page.contains("<script>") && !page.contains("<b onload"),
+            "{page}"
+        );
+        assert!(page.contains("class=\"main\""), "{page}");
+    }
+}
+
+#[test]
+fn changes_are_shown_when_the_page_loads_again() {
+    let (files, facts) = contract();
+    let open = Open::new(&files, Some(facts));
+    assert!(open.get("").1.contains("READY"));
+    std::fs::write(
+        open.folder.join("a.txt"),
+        "The contract ends on 30 June 2027.",
+    )
+    .unwrap();
+    let page = open.get("").1;
+    assert!(page.contains("CHECK") && !page.contains("READY"), "{page}");
+    std::fs::write(open.folder.join("facts.json"), "{").unwrap();
+    assert!(open.get("").1.contains("follow the facts format"));
+    std::fs::remove_file(open.folder.join("facts.json")).unwrap();
+    assert!(open.get("").1.contains("read yet"));
+}
+
+#[test]
+fn the_time_left_is_the_time_to_act() {
+    let quote = "three months' notice to the end of a calendar quarter";
+    let any = "You can end the rental at any time by giving four weeks' notice";
+    let facts = json!([
+        {"file": "s.txt", "kind": "contract", "title": "Storage", "language": "en", "facts": [
+            {"obligation_id": "s", "type": "notice_period", "value": "3", "unit": "months", "quote": quote},
+            {"obligation_id": "s", "type": "notice_anchor", "value": "end_of_quarter", "quote": quote}]},
+        {"file": "p.txt", "kind": "contract", "title": "Parking", "language": "en", "facts": [
+            {"obligation_id": "p", "type": "notice_period", "value": "4", "unit": "weeks", "quote": any},
+            {"obligation_id": "p", "type": "notice_anchor", "value": "any_time", "quote": any}]}
+    ]);
+    let storage = format!("You must give {quote}.");
+    let parking = format!("{any}.");
+    let open = Open::new(&[("s.txt", &storage), ("p.txt", &parking)], Some(facts));
+    let results = open.results();
+    // The contract would end on 31 March, but notice is due on 31 December.
+    let page = open.get(&results[0]).1;
+    assert!(
+        page.contains("Give notice by") && page.contains("Thu 31 Dec 2026"),
+        "{page}"
+    );
+    assert!(
+        page.contains("<b>21</b>") && page.contains("data-days=\"21\""),
+        "{page}"
+    );
+    assert!(page.contains("give notice by 31 Dec 2026"), "{page}");
+    // Without a last day, nothing may look like time that is left.
+    let page = open.get(&results[1]).1;
+    assert!(page.contains("If you give notice today, it ends"), "{page}");
+    assert!(
+        page.contains("until it ends") && !page.contains("days left"),
+        "{page}"
+    );
+    assert_eq!(page.matches("data-days").count(), 1, "{page}");
+}

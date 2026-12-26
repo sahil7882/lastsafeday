@@ -109,7 +109,7 @@ pub fn facts(all: &mut FactsFile) -> bool {
 }
 
 /// ID documents, and documents that change one or are changed by one.
-fn private(docs: &[Document]) -> Vec<bool> {
+pub fn private(docs: &[Document]) -> Vec<bool> {
     let mut private: Vec<bool> = docs.iter().map(|d| d.kind == Kind::Id).collect();
     loop {
         let before = private.clone();
