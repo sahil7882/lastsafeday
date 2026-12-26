@@ -269,8 +269,14 @@ async fn read_state(State(app): State<Arc<App>>) -> impl IntoResponse {
     axum::Json(app.reading.progress())
 }
 
-async fn read_start(State(app): State<Arc<App>>) -> Redirect {
-    reading::start(&app);
+#[derive(Deserialize)]
+struct Start {
+    /// Set if unchanged documents should be read, too.
+    all: Option<String>,
+}
+
+async fn read_start(State(app): State<Arc<App>>, Form(sent): Form<Start>) -> Redirect {
+    reading::start(&app, sent.all.is_some());
     Redirect::to("../read")
 }
 
