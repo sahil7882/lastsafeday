@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block class %}message{% endblock %}
+{% block script %}{% endblock %}
+{% block content %}
+<main id="main">
+{% if let Some(p) = problem %}
+<h1>The results can't be shown</h1>
+<p>{{ p }}</p>
+<p>Fix the file, then load this page again.</p>
+{% else if !read %}
+<h1>Find out what to do, and by when</h1>
+<p>Your contracts, warranties and IDs in the folder “{{ top.folder }}” haven't been read yet. A model on this computer can read them. Nothing is sent anywhere.</p>
+<p><a class="primary" href="{{ top.root }}read">Read documents</a></p>
+<p>Or ask Claude Code with the lastsafeday plugin, and load this page again.</p>
+{% else %}
+<h1>No deadlines found</h1>
+<p>You can save a date by hand in the terminal:</p>
+<p><code>lastsafeday add "Passport" 2031-05-02 --folder "FOLDER"</code></p>
+{% endif %}
+</main>
+{% endblock %}

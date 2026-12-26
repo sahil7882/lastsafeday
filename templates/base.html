@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Your deadlines{% endblock %}</title>
+<link rel="icon" href="{{ top.root }}icon.svg">
+<link rel="preload" href="{{ top.root }}grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ top.root }}style.css">
+{% block script %}<script src="{{ top.root }}script.js" defer></script>{% endblock %}
+</head>
+<body class="{% block class %}{% endblock %}">
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<p class="brand"><a href="{% if top.root.is_empty() %}./{% else %}{{ top.root }}{% endif %}">Your deadlines</a></p>
+{% if !top.today.is_empty() %}
+<p class="where">{{ top.folder }}<span>Today is {{ top.today }}</span></p>
+<a class="button" href="{{ top.root }}read">{{ top.reading }}</a>
+{% endif %}
+</header>
+{% block content %}{% endblock %}
+<footer class="foot">Not legal advice. It doesn't know your local consumer law, and it never sends or cancels anything.</footer>
+</body>
+</html>

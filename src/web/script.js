@@ -1,12 +1,13 @@
-// The horizon, and the beam from a fact to its sentence. The page also works
-// without this file: the list, the dates and the marks are plain HTML.
+// The horizon, the time left in the calendar, and the beam from a fact to its
+// sentence. The pages also work without this file: the calendar, the list, the
+// dates and the marks are plain HTML.
 
 const $ = (s) => document.querySelector(s);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const wide = matchMedia("(min-width: 1100px)");
-const rows = [...document.querySelectorAll(".list a[data-status]")];
+const wide = matchMedia("(min-width: 1180px)");
+const rows = [...document.querySelectorAll(".row, .other")];
 const dated = rows.filter((r) => r.dataset.days !== undefined);
-const current = $(".list a[aria-current]");
+const current = $("a[data-chosen]");
 const canvas = $("#horizon");
 const sky = $("#beacons");
 
@@ -18,16 +19,17 @@ let left, right, width, height;
 function measure() {
   width = canvas.clientWidth;
   height = canvas.clientHeight;
-  left = width < 760 ? 24 : 400;
+  left = width < 760 ? 24 : 416;
   right = width - (width < 760 ? 24 : 120);
 }
 const across = (days) => left + share(days) * (right - left);
 
 // The planet's edge: a very large circle.
 const small = () => width < 760;
-const top0 = () => height * (small() ? 0.84 : 0.72);
+// On a small screen, the horizon has the lowest part of the card for itself.
+const top0 = () => (small() ? height - 56 : height * 0.72);
 // Flat enough that today is always above the lower edge.
-const radius = () => Math.max(width * 1.2, ((width * 0.62 - left) ** 2) / (height * (small() ? 0.12 : 0.3)));
+const radius = () => Math.max(width * 1.2, (width * 0.62 - left) ** 2 / (small() ? 48 : height * 0.3));
 function edge(x) {
   const r = radius();
   return top0() + r - Math.sqrt(r * r - (x - width * 0.62) ** 2);
@@ -35,7 +37,7 @@ function edge(x) {
 
 // --- Light -------------------------------------------------------------------
 
-const gl = canvas.getContext("webgl", { antialias: false, alpha: false });
+const gl = canvas?.getContext("webgl", { antialias: false, alpha: false });
 let light;
 if (gl) light = shader();
 
@@ -116,9 +118,15 @@ let shown = store.get() ?? { t: 0, on: 0 };
 let moving = 0;
 
 function aim(row, remember) {
-  for (const e of sky.children) e.classList.toggle("aimed", !!row && row !== current && e.href === row.href);
   const days = row?.dataset.days;
-  const goal = days === undefined || +days < 0 ? { t: shown.t, on: 0 } : { t: share(+days), on: row.dataset.status === "READY" ? 1 : 0.45 };
+  for (const e of sky.children) e.classList.toggle("aimed", !!row && row !== current && e.href === row.href);
+  // The same time in the calendar.
+  const other = row !== current && days >= 0;
+  $("table")?.classList.toggle("aiming", other);
+  for (const day of document.querySelectorAll("td")) {
+    day.classList.toggle("aim", other && +day.dataset.day >= 0 && +day.dataset.day <= +days);
+  }
+  const goal = days === undefined || +days < 0 ? { t: shown.t, on: 0 } : { t: share(+days), on: row.dataset.status === "CHECK" || row.classList.contains("check") || $(".hero.check") && row === current ? 0.45 : 1 };
   if (remember) store.set(goal);
   const from = shown.on ? { ...shown } : { t: goal.on ? 0 : shown.t, on: 0 };
   const began = performance.now();
@@ -166,7 +174,7 @@ function beacons() {
     e.href = row.href;
     e.tabIndex = -1;
     if (row === current) e.setAttribute("aria-current", "page");
-    for (const text of [row.querySelector(".name").firstChild.textContent, row.querySelector(".when").textContent]) {
+    for (const text of [row.dataset.name, row.dataset.when]) {
       const line = document.createElement("span");
       line.textContent = text;
       e.append(line);
@@ -190,7 +198,7 @@ function beacons() {
     const under = all.filter((o) => o !== b && o.named && o.from < b.to + 16 && o.to + 16 > b.from);
     let y = Math.min(edge(b.x) - 60, ...under.map((o) => o.y - 40));
     const crosses = chosen?.named && b !== chosen && b.x > chosen.from - 4 && b.x < chosen.to + 4;
-    b.named = !small() && (b === chosen || (y >= 56 && !crosses && b.from >= left - 8));
+    b.named = !small() && (b === chosen || (y >= 16 && !crosses && b.from >= left - 8));
     if (!b.named) {
       b.e.classList.add("bare");
       y = edge(b.x) - 16;
@@ -220,7 +228,7 @@ for (const choice of document.querySelectorAll(".choices button")) {
   for (const event of ["pointerleave", "blur"]) choice.addEventListener(event, preview(false));
 }
 
-for (const row of rows) {
+for (const row of [...rows, ...document.querySelectorAll(".event")]) {
   row.addEventListener("pointerenter", () => aim(row));
   row.addEventListener("pointerleave", () => aim(current));
 }
@@ -243,10 +251,8 @@ function draw() {
   if (!mark || !wide.matches) return beam?.classList.remove("on");
   const a = held.getClientRects()[0];
   const b = mark.getClientRects()[0];
-  const pane = $("main").getBoundingClientRect();
-  const paper = papers.getBoundingClientRect();
-  const inside = (r, box) => r.top + r.height / 2 > box.top && r.top + r.height / 2 < box.bottom;
-  if (!inside(a, pane) || !inside(b, paper)) return beam.classList.remove("on");
+  const seen = (r) => r.top > 0 && r.bottom < innerHeight;
+  if (!seen(a) || !seen(b)) return beam.classList.remove("on");
   // It ends in the margin, so it never runs through the words.
   const sheet = mark.closest(".sheet").getBoundingClientRect();
   const [x1, y1, x2, y2] = [a.right + 8, a.top + a.height / 2, sheet.left + 24, b.top + b.height / 2];
@@ -266,7 +272,7 @@ function hold(link, follow) {
   document.querySelectorAll("mark").forEach((m) => m.classList.toggle("lit", !!link && m === markOf(link)));
   papers?.classList.toggle("dim", !!link);
   const mark = link && markOf(link);
-  if (mark && follow && wide.matches) mark.scrollIntoView({ block: "center", behavior: calm.matches ? "auto" : "smooth" });
+  if (mark && follow && wide.matches) mark.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
   draw();
 }
 
@@ -274,18 +280,14 @@ for (const link of facts) {
   link.addEventListener("pointerenter", () => hold(link, true));
   link.addEventListener("focus", () => hold(link, true));
 }
-for (const pane of [$("main"), papers]) pane?.addEventListener("scroll", draw, { passive: true });
+addEventListener("scroll", draw, { passive: true });
 
-// --- Keys: left and right move through time ----------------------------------
+// --- Keys: left and right go to the previous and next deadline or month ------
 
-// Pressed quickly, a second key comes before the next page is there.
-let at = rows.indexOf(current);
 addEventListener("keydown", (e) => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.target.closest("input, select")) return;
-  const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-  if (!by || !rows[at + by]) return;
-  at += by;
-  rows[at].click();
+  const rel = { ArrowRight: "next", ArrowLeft: "prev" }[e.key];
+  if (rel) $(`a[rel=${rel}]`)?.click();
 });
 
 function layout() {
@@ -295,14 +297,14 @@ function layout() {
   draw();
 }
 
-layout();
-aim(current, true);
-document.fonts?.ready.then(() => {
+if (canvas) {
   layout();
-  if (wide.matches) current?.scrollIntoView({ block: "nearest" });
+  aim(current, true);
+}
+document.fonts?.ready.then(() => {
+  if (canvas) layout();
   const main = document.querySelector("mark.main");
   const first = facts.find((f) => markOf(f) === main) ?? facts[0];
-  if (main && wide.matches && !location.hash) main.scrollIntoView({ block: "center" });
   if (first) hold(first);
 });
-addEventListener("resize", layout);
+if (canvas) addEventListener("resize", layout);

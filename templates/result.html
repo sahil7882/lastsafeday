@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% import "parts.html" as parts %}
+{% block title %}{{ hero.title }}, Your deadlines{% endblock %}
+{% block class %}result{% endblock %}
+{% block content %}
+{% let home = false %}
+{% let h = &hero %}
+<nav class="path" aria-label="Go to">
+<a href="{{ top.root }}">Calendar and list</a>
+<p>{% if let Some(k) = earlier %}<a rel="prev" href="{{ top.root }}result/{{ k }}">Previous</a>{% endif %} {% if let Some(k) = later %}<a rel="next" href="{{ top.root }}result/{{ k }}">Next</a>{% endif %}</p>
+</nav>
+{% include "hero.html" %}
+<main id="main">
+<section class="card reasons" aria-labelledby="why">
+<p class="status {{ hero.status }}">{% call parts::shape(hero.status) %}{% endcall %}<b>{{ status }}</b> <span>{{ meaning }}</span></p>
+{% if !notes.is_empty() %}<ul class="notes">{% for n in notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+{% if !given.is_empty() %}
+<ul class="given">{% for g in given %}
+<li><form method="post" action="{{ top.root }}result/{{ hero.key }}/remove"><input type="hidden" name="fact" value="{{ g.fact }}"><span>You answered: {{ g.label }} <b>{{ g.value }}</b></span><button aria-label="Change your answer: {{ g.label }}">Change</button></form></li>
+{% endfor %}</ul>
+{% endif %}
+{% if !facts.is_empty() %}
+<h2 id="why">{% if confirmed %}What the document says{% else %}What was reported from the document{% endif %}</h2>
+<ol class="facts">
+{% for f in facts %}
+<li{% if !f.confirmed %} class="open"{% endif %}>
+<p class="fact">{{ f.label }}</p>
+{% if !f.value.is_empty() %}<p class="value">{{ f.value }}</p>{% endif %}
+{% if !f.quote.is_empty() %}<p class="quote">{% if let Some(m) = f.mark %}<a href="{{ top.root }}result/{{ hero.key }}#q{{ m }}" data-mark="q{{ m }}">{{ f.quote }}</a>{% else %}{{ f.quote }}{% endif %}</p>{% endif %}
+<p class="place">{{ f.place }}{% if !f.confirmed %}, not confirmed by the program{% endif %}</p>
+</li>
+{% endfor %}
+</ol>
+{% endif %}
+{% if let Some(p) = other_party %}<p class="place">Contract with {{ p }}</p>{% endif %}
+{% if !reminders.is_empty() %}<p class="place">Reminders in the calendar file: {{ reminders|join(", ") }}</p>{% endif %}
+</section>
+<div class="documents" role="region" aria-label="Documents" tabindex="0">
+{% for doc in documents %}
+<article>
+<h3>{{ doc.name }}</h3>
+{% if let Some(n) = doc.note %}<p class="missing">{{ n }}</p>{% endif %}
+{% if let Some(n) = doc.photo %}<img src="{{ top.root }}photo/{{ hero.key }}/{{ n }}" alt="The photo {{ doc.name }}">{% endif %}
+{% for p in doc.pages %}
+<section class="sheet">
+{% if let Some(n) = p.number %}<h4>{{ n }}</h4>{% endif %}
+{% if let Some(n) = p.note %}<p class="missing">{{ n }}</p>{% endif %}
+{% if !p.parts.is_empty() %}<div class="text">{% for t in p.parts %}{% if t.marked %}{% for q in t.quotes %}<span id="q{{ q }}"></span>{% endfor %}<mark{% if t.main %} class="main"{% endif %}>{{ t.text }}</mark>{% else %}{{ t.text }}{% endif %}{% endfor %}</div>{% endif %}
+</section>
+{% endfor %}
+</article>
+{% else %}
+<p class="missing">There is no document for this date.</p>
+{% endfor %}
+</div>
+</main>
+<svg id="beam" aria-hidden="true"><path/><circle r="3"/><circle r="3"/></svg>
+<ul id="all" hidden>{% for g in groups %}{% for r in g.rows %}<li><a class="other" href="{{ top.root }}result/{{ r.key }}"{% if let Some(n) = r.days %} data-days="{{ n }}"{% endif %} data-name="{{ r.title }}" data-when="{{ r.date }}"{% if r.chosen %} data-chosen{% endif %}></a></li>{% endfor %}{% endfor %}</ul>
+{% endblock %}

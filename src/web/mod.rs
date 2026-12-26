@@ -5,6 +5,7 @@
 //! documents through it. So it listens only on this computer, every address
 //! contains a new secret, and requests under another host name are refused.
 
+mod calendar;
 mod document;
 mod question;
 mod reading;
@@ -15,7 +16,7 @@ use crate::check::Outcome;
 use crate::facts::FactsFile;
 use crate::{folder, output};
 use anyhow::{Context, Result};
-use axum::extract::{Path as UrlPath, Request, State};
+use axum::extract::{Path as UrlPath, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{Html, IntoResponse, Redirect, Response};
@@ -24,6 +25,7 @@ use axum::{Form, Router};
 use jiff::civil::Date;
 use question::Sent;
 use reading::Reading;
+use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -37,6 +39,12 @@ const SCRIPT: &str = include_str!("script.js");
 const READING: &str = include_str!("reading.js");
 const POLICY: &str = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; \
 base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+/// The month that the calendar should show, such as "2026-12".
+#[derive(Deserialize)]
+struct Wanted {
+    month: Option<String>,
+}
 
 struct App {
     folder: PathBuf,
@@ -169,15 +177,18 @@ async fn font(bytes: &'static [u8]) -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "font/woff2")], bytes)
 }
 
-async fn home(State(app): State<Arc<App>>) -> Response {
-    page(app.results().and_then(|r| view::page(&app, &r, None, None)))
+async fn home(State(app): State<Arc<App>>, Query(wanted): Query<Wanted>) -> Response {
+    let month = wanted.month.as_deref();
+    page(app.results().and_then(|r| view::home(&app, &r, month)))
 }
 
 async fn result(State(app): State<Arc<App>>, UrlPath(key): UrlPath<String>) -> Response {
-    match app.results() {
-        Ok(r) if r.position(&key).is_none() => not_found(),
-        r => page(r.and_then(|r| view::page(&app, &r, Some(&key), None))),
-    }
+    let r = match app.results() {
+        Ok(r) => r,
+        Err(e) => return page(Err(e)),
+    };
+    let i = r.position(&key);
+    i.map_or_else(not_found, |i| page(view::result(&app, &r, i, None)))
 }
 
 /// Loading the address of a form again only shows the result.
@@ -275,11 +286,12 @@ impl App {
             Ok(r) => r,
             Err(e) => return page(Err(e)),
         };
-        let Some(o) = old.position(key).map(|i| &old.outcomes[i]) else {
+        let Some(at) = old.position(key) else {
             return not_found();
         };
+        let o = &old.outcomes[at];
         if let Err(e) = save(&old, o, sent) {
-            let html = view::page(self, &old, Some(key), Some((sent, format!("{e:#}"))));
+            let html = view::result(self, &old, at, Some((sent, format!("{e:#}"))));
             return (StatusCode::UNPROCESSABLE_ENTITY, page(html)).into_response();
         }
         match self.refresh() {

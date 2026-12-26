@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
 <title>Read documents</title>
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
@@ -11,16 +10,16 @@
 <script src="reading.js" defer></script>
 </head>
 <body class="reading">
-<header class="top"><h1><a href="./">Your deadlines</a></h1><p>{{ folder }}</p></header>
-<main{% if progress.is_some() %} data-running{% endif %}>
+<header class="top"><p class="brand"><a href="./">Your deadlines</a></p><p class="where">{{ folder }}</p></header>
+<main id="main"{% if progress.is_some() %} data-running{% endif %}>
 {% if let Some(p) = progress %}
-<h2>Reading your documents</h2>
-<p class="far" role="status"><b data-done>{{ p.done }}</b> of {{ p.all }} read <span data-left>{{ p.left }}</span></p>
+<h1>Reading your documents</h1>
+<p class="progress" role="status"><b data-done>{{ p.done }}</b> of {{ p.all }} read <span data-left>{{ p.left }}</span></p>
 <progress max="{{ p.all }}" value="{{ p.done }}">{{ p.done }} of {{ p.all }}</progress>
 <p>You can leave this page open and do something else. Your results stay as they are until every document is read.</p>
 <form method="post" action="read/stop"><button{% if p.stopping %} disabled{% endif %}>{% if p.stopping %}Stopping after this document{% else %}Stop{% endif %}</button></form>
 {% else %}
-<h2>Read your documents</h2>
+<h1>Read your documents</h1>
 {% if finished %}<p role="status">All documents are read. <a href="./">See your deadlines</a></p>{% endif %}
 {% if !note.is_empty() %}<p class="problem" role="alert">{{ note }}</p>{% endif %}
 {% if files.is_empty() %}
