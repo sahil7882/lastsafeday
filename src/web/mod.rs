@@ -41,6 +41,7 @@ const ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 3
 const GROTESK: &[u8] = include_bytes!("fonts/martian-grotesk.woff2");
 const SCRIPT: &str = include_str!("script.js");
 const READING: &str = include_str!("reading.js");
+const POPUP: &str = include_str!("popup.js");
 const THEME: &str = include_str!("theme.js");
 const POLICY: &str = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; \
 base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -132,6 +133,7 @@ fn routes(secret: &str, app: Arc<App>) -> Router {
         .route("/read/stop", post(read_stop))
         .route("/theme.js", get(|| asset("text/javascript", THEME)))
         .route("/reading.js", get(|| asset("text/javascript", READING)))
+        .route("/popup.js", get(|| asset("text/javascript", POPUP)))
         .route("/theme", post(set_theme))
         .route("/style.css", get(|| asset("text/css", STYLE)))
         .route("/icon.svg", get(|| asset("image/svg+xml", ICON)))

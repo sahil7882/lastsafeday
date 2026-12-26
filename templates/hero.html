@@ -29,7 +29,7 @@
 <div class="fields"><select name="fact" aria-label="What you know">{% for (n, label) in f.facts %}<option value="{{ n }}"{% if f.fact == *n %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
 <input type="text" name="value" value="{{ f.typed }}" placeholder="2027-05-31 or 30 days" aria-label="Your answer" autocomplete="off" required><button>Save</button></div>
 {% else %}
-<p class="problem">No single answer settles this. If you know the date, <a href="{{ top.root }}add">add it by hand</a>.</p>
+<p class="problem">No single answer settles this. If you know the date, <a href="{{ top.root }}add" data-popup>add a reminder</a>.</p>
 {% endif %}
 </form>
 {% endif %}

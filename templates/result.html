@@ -38,7 +38,7 @@
 {% if let Some(e) = &entry %}
 <h2 id="why">Change it</h2>
 {% include "entry.html" %}
-<details class="removal"><summary>Remove this date</summary>
+<details class="removal"><summary>Remove this reminder</summary>
 <form method="post" action="{{ top.root }}remove"><input type="hidden" name="title" value="{{ e.fields.title }}"><p>It also goes from the report and the calendar file.</p><button class="button">Remove</button></form>
 </details>
 {% endif %}

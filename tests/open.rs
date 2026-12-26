@@ -184,6 +184,7 @@ fn a_result_is_shown_with_its_sentence_marked() {
         "style.css",
         "script.js",
         "theme.js",
+        "popup.js",
         "icon.svg",
         "grotesk.woff2",
     ] {
@@ -929,7 +930,11 @@ fn a_date_is_added_changed_and_removed() {
     let read = |name: &str| {
         std::fs::read_to_string(open.folder.join("lastsafeday").join(name)).unwrap_or_default()
     };
-    assert!(open.get("").1.contains("href=\"add\""));
+    assert!(
+        open.get("")
+            .1
+            .contains("href=\"add\" data-popup>Add a reminder<")
+    );
     let page = open.get("add").1;
     assert!(
         page.contains("name=\"title\"") && page.contains("min=\"2026-12-10\""),
@@ -973,7 +978,7 @@ fn a_date_that_cannot_be_right_is_not_saved() {
         ("title=Visa&date=0031-05-02", "has passed"),
         ("title=Visa&date=9031-05-02", "too far away"),
         // Another person's passport must not replace the first one.
-        ("title=passport&date=2028-01-01", "already have a date"),
+        ("title=passport&date=2028-01-01", "already have a reminder"),
         ("title=Visa+533380006&date=2031-05-02", "long number"),
     ] {
         let (code, page) = open.post("add", body, &own);

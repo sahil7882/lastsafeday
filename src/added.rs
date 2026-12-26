@@ -58,7 +58,7 @@ pub fn put(folder: &Path, old: &str, new: Added) -> Result<()> {
     all.retain(|a| !a.is(old));
     if let Some(same) = all.iter().find(|a| a.is(&new.title)) {
         anyhow::bail!(
-            "You already have a date with this name: {}. Add a word that tells them apart, such as whose it is.",
+            "You already have a reminder with this name: {}. Add a word that tells them apart, such as whose it is.",
             show(same.date)
         );
     }
