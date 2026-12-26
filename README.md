@@ -110,9 +110,8 @@ lastsafeday add "Passport" 2031-05-02 --folder ~/Documents/contracts
 
 To check facts that you or another AI wrote, see [`examples/`](examples).
 
-## Before you rely on it
+## Good to know
 
-- It has been tested only on made-up documents, and it can be wrong. Read the quote next to a date first.
 - It isn't legal advice, and it doesn't know your local consumer law or public holidays.
 - ID numbers are removed from the results by their form, so a very short one could be missed.
 
