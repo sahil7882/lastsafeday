@@ -546,6 +546,9 @@ impl Calculator<'_> {
             action: d.action,
             date: d.date,
             term_end: d.term_end,
+            notice_by: d
+                .notice_by
+                .filter(|by| *by >= self.today && d.status != Status::Answer && d.date.is_some()),
             notes,
             question: d.question.map(|q| Question {
                 text: hide(&q.text),

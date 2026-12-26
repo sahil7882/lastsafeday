@@ -29,13 +29,13 @@
 </header>
 
 {% if let Some(d) = detail %}
-<section class="readout {{ d.status }}" aria-labelledby="title">
+<section class="readout {{ d.status }}{% if d.lasting %} lasting{% endif %}{% if d.long %} long{% endif %}" aria-labelledby="title">
 <h2 id="title">{{ d.title }}</h2>
 {% if !d.count.is_empty() %}
 <p class="count"><b>{{ d.count }}</b> <span>{{ d.unit }}</span></p>
 <p class="until"><span>{{ d.label }}</span> <strong>{{ d.date }}</strong></p>
 {% else %}
-<p class="question">{{ d.label }}</p>
+<p class="question{% if d.label.len() > 80 %} long{% endif %}">{{ d.label }}</p>
 {% if !d.options.is_empty() %}<ul class="options">{% for o in d.options %}<li>{{ o }}</li>{% endfor %}</ul>{% endif %}
 {% endif %}
 </section>

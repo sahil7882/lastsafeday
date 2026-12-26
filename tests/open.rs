@@ -268,3 +268,40 @@ fn changes_are_shown_when_the_page_loads_again() {
     std::fs::remove_file(open.folder.join("facts.json")).unwrap();
     assert!(open.get("").1.contains("read yet"));
 }
+
+#[test]
+fn the_time_left_is_the_time_to_act() {
+    let quote = "three months' notice to the end of a calendar quarter";
+    let any = "You can end the rental at any time by giving four weeks' notice";
+    let facts = json!([
+        {"file": "s.txt", "kind": "contract", "title": "Storage", "language": "en", "facts": [
+            {"obligation_id": "s", "type": "notice_period", "value": "3", "unit": "months", "quote": quote},
+            {"obligation_id": "s", "type": "notice_anchor", "value": "end_of_quarter", "quote": quote}]},
+        {"file": "p.txt", "kind": "contract", "title": "Parking", "language": "en", "facts": [
+            {"obligation_id": "p", "type": "notice_period", "value": "4", "unit": "weeks", "quote": any},
+            {"obligation_id": "p", "type": "notice_anchor", "value": "any_time", "quote": any}]}
+    ]);
+    let storage = format!("You must give {quote}.");
+    let parking = format!("{any}.");
+    let open = Open::new(&[("s.txt", &storage), ("p.txt", &parking)], Some(facts));
+    let results = open.results();
+    // The contract would end on 31 March, but notice is due on 31 December.
+    let page = open.get(&results[0]).1;
+    assert!(
+        page.contains("Give notice by") && page.contains("Thu 31 Dec 2026"),
+        "{page}"
+    );
+    assert!(
+        page.contains("<b>21</b>") && page.contains("data-days=\"21\""),
+        "{page}"
+    );
+    assert!(page.contains("give notice by 31 Dec 2026"), "{page}");
+    // Without a last day, nothing may look like time that is left.
+    let page = open.get(&results[1]).1;
+    assert!(page.contains("If you give notice today, it ends"), "{page}");
+    assert!(
+        page.contains("until it ends") && !page.contains("days left"),
+        "{page}"
+    );
+    assert_eq!(page.matches("data-days").count(), 1, "{page}");
+}

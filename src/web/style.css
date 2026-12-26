@@ -43,8 +43,10 @@ nav:focus-visible, main:focus-visible, .documents:focus-visible { outline-offset
 #beacons { position: absolute; inset: 0 0 auto; height: var(--hero); overflow: hidden; pointer-events: none; }
 #beacons a { position: absolute; pointer-events: auto; text-decoration: none; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--muted); transition: color 160ms var(--ease); }
 #beacons a::before { content: ""; position: absolute; left: 0; top: 0; width: 1px; height: var(--stem); background: linear-gradient(currentColor, transparent); opacity: 0.7; }
-#beacons a span { display: block; padding-left: 8px; }
-#beacons a:hover, #beacons a[aria-current] { color: var(--text); }
+#beacons a span { display: block; max-width: 208px; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; }
+#beacons a.bare:not(.aimed) span { display: none; }
+#beacons a.bare.aimed span { position: relative; top: -44px; background: var(--night); }
+#beacons a:hover, #beacons a.aimed { color: var(--text); z-index: 2; }
 #beacons a[aria-current] { color: var(--white-hot); z-index: 1; }
 #beacons a[aria-current]::before { width: 2px; opacity: 1; }
 #beacons i { position: absolute; font-style: normal; font-size: 11px; line-height: 16px; color: var(--muted); transform: translateX(-50%); }
@@ -56,30 +58,33 @@ h1 a { text-decoration: none; }
 .top p { font-size: 12px; color: var(--muted); }
 .top p span { margin-left: 24px; color: var(--second); }
 
-.readout { position: absolute; top: 72px; left: var(--edge); width: 320px; view-transition-name: readout; }
-.readout h2 { font-size: 18px; line-height: 24px; }
-.count { display: flex; align-items: baseline; gap: 12px; margin-top: 8px; }
-.count b { font-size: clamp(88px, 12vw, 152px); line-height: 0.95; font-weight: 200; font-stretch: 75%; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; color: var(--white-hot); }
+.readout { position: absolute; top: 64px; left: var(--edge); width: 340px; max-height: calc(var(--hero) - 72px); overflow-y: auto; view-transition-name: readout; }
+.readout h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 18px; line-height: 24px; }
+.count { display: flex; align-items: baseline; gap: 12px; margin-top: 8px; white-space: nowrap; }
+.count b { font-size: clamp(72px, min(12vw, 19vh), 152px); line-height: 0.95; font-weight: 200; font-stretch: 75%; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; color: var(--white-hot); }
+.long .count b { font-size: clamp(64px, min(9vw, 15vh), 112px); }
+.lasting .count b { color: var(--second); }
 /* A hollow number, like the ring in the list: not confirmed */
-.readout.CHECK .count b { color: var(--night); -webkit-text-stroke: 3px var(--sun); paint-order: stroke fill; }
+.readout.CHECK:not(.lasting) .count b { color: var(--night); -webkit-text-stroke: 3px var(--sun); paint-order: stroke fill; }
 .count span { font-size: 14px; color: var(--second); }
 .until { margin-top: 12px; color: var(--second); }
 .until strong { display: block; font-size: 18px; line-height: 24px; color: var(--text); }
 .question { margin-top: 12px; font-size: 24px; line-height: 32px; font-weight: 200; }
-.options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-.options li { padding: 8px 12px; border: 1px solid #9fd8ff66; border-radius: 8px; color: var(--signal); }
+.question.long { font-size: 16px; line-height: 24px; font-weight: 300; }
+.options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.options li { padding: 4px 12px; border: 1px solid #9fd8ff66; border-radius: 8px; color: var(--signal); }
 
 /* The work below the horizon */
 .list { padding: 24px; }
 .list section + section { margin-top: 24px; }
 .list h2 { padding: 0 16px 8px; font-size: 12px; line-height: 20px; color: var(--muted); }
 .list, main, .documents { position: relative; }
-.list li a { position: relative; display: grid; grid-template-columns: 16px 1fr auto; column-gap: 12px; padding: 12px 16px; border-radius: 12px; text-decoration: none; transition: background-color 160ms var(--ease); }
+.list li a { scroll-margin: 32px; position: relative; display: grid; grid-template-columns: 16px 1fr auto; column-gap: 12px; padding: 12px 16px; border-radius: 12px; text-decoration: none; transition: background-color 160ms var(--ease); }
 .list li a:hover { background: var(--deep); }
 .list li a[aria-current] { background: var(--raised); }
 .list .shape { margin-top: 3px; }
 .when { font-size: 12px; color: var(--second); white-space: nowrap; }
-.what { grid-column: 2 / -1; font-size: 12px; line-height: 20px; color: var(--muted); }
+.what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; grid-column: 2 / -1; font-size: 12px; line-height: 20px; color: var(--muted); }
 .list footer { padding: 24px 16px 0; font-size: 12px; line-height: 18px; color: var(--muted); }
 
 main { padding: 24px var(--edge); }
@@ -142,6 +147,7 @@ mark.main, mark.lit { background: var(--sun); }
   .readout { width: auto; right: 16px; }
   #beacons a span, .top p { display: none; }
   .count b { font-size: 88px; }
+  .long .count b { font-size: 72px; }
   .list { padding: 16px 0; }
   .sheet { padding: 32px 20px; }
 }

@@ -34,6 +34,10 @@ struct Detail {
     meaning: &'static str,
     label: String,
     date: String,
+    /// There is no last day to act, so the date isn't time that is left.
+    lasting: bool,
+    /// More than three digits.
+    long: bool,
     /// How far away the date is, such as "7" and "days left".
     count: String,
     unit: &'static str,
@@ -77,11 +81,15 @@ pub fn page(r: &Results, key: Option<&str>) -> Result<String> {
     let mut groups = [
         ("Needs your answer", vec![]),
         ("Coming up", vec![]),
+        ("No last day", vec![]),
         ("Passed", vec![]),
     ];
     let all: Vec<usize> = (0..r.outcomes.len()).collect();
     for i in &all {
         groups[group(r, &r.outcomes[*i])].1.push(*i);
+    }
+    for (_, g) in &mut groups {
+        g.sort_by_key(|i| last_day(&r.outcomes[*i]));
     }
     let first = groups.iter().flat_map(|(_, g)| g).next().copied();
     let selected = key.map_or(first, |k| r.position(k));
@@ -92,8 +100,8 @@ pub fn page(r: &Results, key: Option<&str>) -> Result<String> {
             key: r.key(i),
             title: o.full_title(),
             label,
-            date,
-            days: days(o, r.today),
+            date: date.map(show).unwrap_or_default(),
+            days: last_day(o).and_then(|d| days(d, r.today)),
             status: status_word(o.status),
             selected: selected == Some(i),
         }
@@ -136,27 +144,38 @@ pub fn problem(why: &str) -> Result<String> {
 }
 
 fn group(r: &Results, o: &Outcome) -> usize {
-    match o.date {
+    match last_day(o) {
         _ if o.status == Status::Answer => 0,
-        Some(d) if d < r.today => 2,
-        _ => 1,
+        None => 2,
+        Some(d) if d < r.today => 3,
+        Some(_) => 1,
+    }
+}
+
+/// The last day to act. That isn't always the date of the result: a contract
+/// that you can leave with notice ends later, or has no last day at all.
+fn last_day(o: &Outcome) -> Option<Date> {
+    match o.action {
+        _ if o.status == Status::Answer => None,
+        Action::EndsIfNoticeToday => o.notice_by,
+        _ => o.date,
     }
 }
 
 /// What the result says, as a label and a date. A question has no date.
-fn answer(o: &Outcome) -> (String, String) {
-    match (o.status, o.date, &o.question) {
-        (Status::Answer, _, Some(q)) => (q.text.clone(), String::new()),
-        (_, Some(d), _) if o.action == Action::EndsIfNoticeToday => {
-            ("If you give notice today, it ends".into(), show(d))
+fn answer(o: &Outcome) -> (String, Option<Date>) {
+    match (o.status, last_day(o), &o.question) {
+        (Status::Answer, _, Some(q)) => (q.text.clone(), None),
+        (_, day @ Some(_), _) if o.action == Action::EndsIfNoticeToday => {
+            ("Give notice by".into(), day)
         }
-        (_, Some(d), _) => (capital(o.action.label()), show(d)),
-        _ => ("No date found".into(), String::new()),
+        (_, day @ Some(_), _) => (capital(o.action.label()), day),
+        (_, None, _) if o.date.is_some() => ("If you give notice today, it ends".into(), o.date),
+        _ => ("No date found".into(), None),
     }
 }
 
-fn days(o: &Outcome, today: Date) -> Option<i64> {
-    let date = o.date.filter(|_| o.status != Status::Answer)?;
+fn days(date: Date, today: Date) -> Option<i64> {
     Some(i64::from(today.until(date).ok()?.get_days()))
 }
 
@@ -201,10 +220,8 @@ fn detail(r: &Results, i: usize) -> Detail {
             mark: marked(n).then_some(n),
         });
     let facts = facts.collect();
-    let (label, mut date) = answer(o);
-    if let Some(d) = o.date.filter(|_| !date.is_empty()) {
-        date = weekday(d);
-    }
+    let (label, date) = answer(o);
+    let count = date.and_then(|d| days(d, r.today));
     Detail {
         key: r.key(i),
         title: o.full_title(),
@@ -217,9 +234,12 @@ fn detail(r: &Results, i: usize) -> Detail {
             Status::Answer => "Only you can settle this",
         },
         label,
-        date,
-        count: days(o, r.today).map_or_else(String::new, |d| d.abs().to_string()),
-        unit: match days(o, r.today) {
+        date: date.map(weekday).unwrap_or_default(),
+        lasting: last_day(o).is_none(),
+        long: count.is_some_and(|d| d.abs() > 999),
+        count: count.map_or_else(String::new, |d| d.abs().to_string()),
+        unit: match count {
+            _ if last_day(o).is_none() => "days until it ends",
             Some(1) => "day left",
             Some(-1) => "day ago",
             Some(d) if d < 0 => "days ago",

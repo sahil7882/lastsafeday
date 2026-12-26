@@ -18,7 +18,7 @@ let left, right, width, height;
 function measure() {
   width = canvas.clientWidth;
   height = canvas.clientHeight;
-  left = width < 760 ? 24 : Math.min(400, width * 0.36);
+  left = width < 760 ? 24 : 400;
   right = width - (width < 760 ? 24 : 120);
 }
 const across = (days) => left + share(days) * (right - left);
@@ -116,6 +116,7 @@ let shown = store.get() ?? { t: 0, on: 0 };
 let moving = 0;
 
 function aim(row, remember) {
+  for (const e of sky.children) e.classList.toggle("aimed", !!row && row !== current && e.href === row.href);
   const days = row?.dataset.days;
   const goal = days === undefined || +days < 0 ? { t: shown.t, on: 0 } : { t: share(+days), on: row.dataset.status === "READY" ? 1 : 0.45 };
   if (remember) store.set(goal);
@@ -141,11 +142,11 @@ const place = (e, x, y) => {
 
 function beacons() {
   sky.replaceChildren();
-  const chosen = current?.dataset.days;
+  const soon = current?.dataset.days;
   const tick = (days, text, now) => {
     const x = across(days);
     // The light there would hide it.
-    if (!now && chosen >= 0 && Math.abs(x - across(+chosen)) < 56) return;
+    if (!now && soon >= 0 && Math.abs(x - across(+soon)) < 56) return;
     const e = document.createElement("i");
     e.textContent = text;
     if (now) e.className = "now";
@@ -178,19 +179,22 @@ function beacons() {
     const flip = x + w > width - 16;
     return { row, e, x, w, flip, from: flip ? x - w : x, to: flip ? x : x + w };
   });
-  // From right to left, a label stands above everything that begins under it.
-  // So no line crosses a label. If there is no room, only the line is left.
+  // The chosen label comes first, just above the horizon. Then, from right to
+  // left, a label stands above everything that begins under it. So no line
+  // crosses a label. If there is no room, the name appears when it's pointed at.
   // Labels on the left of their line come last, because lines rise under them.
-  const order = [...all.filter((o) => !o.flip).reverse(), ...all.filter((o) => o.flip)];
-  for (const b of order) {
+  const chosen = all.find((o) => o.row === current);
+  const others = all.filter((o) => o !== chosen);
+  const order = [...others.filter((o) => !o.flip).reverse(), ...others.filter((o) => o.flip)];
+  for (const b of chosen ? [chosen, ...order] : order) {
     const under = all.filter((o) => o !== b && o.named && o.from < b.to + 16 && o.to + 16 > b.from);
     let y = Math.min(edge(b.x) - 60, ...under.map((o) => o.y - 40));
-    b.named = !small() && (y >= 64 || b.row === current);
+    const crosses = chosen?.named && b !== chosen && b.x > chosen.from - 4 && b.x < chosen.to + 4;
+    b.named = !small() && (b === chosen || (y >= 56 && !crosses && b.from >= left - 8));
     if (!b.named) {
-      b.e.querySelectorAll("span").forEach((l) => l.remove());
-      y = edge(b.x) - 24;
+      b.e.classList.add("bare");
+      y = edge(b.x) - 16;
     }
-    y = Math.max(y, 56);
     b.y = y;
     place(b.e, b.x, y);
     b.e.style.setProperty("--stem", `${edge(b.x) - y}px`);
@@ -256,11 +260,14 @@ for (const pane of [$("main"), papers]) pane?.addEventListener("scroll", draw, {
 
 // --- Keys: left and right move through time ----------------------------------
 
+// Pressed quickly, a second key comes before the next page is there.
+let at = rows.indexOf(current);
 addEventListener("keydown", (e) => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-  const next = by && rows[rows.indexOf(current) + by];
-  if (next) next.click();
+  if (!by || !rows[at + by]) return;
+  at += by;
+  rows[at].click();
 });
 
 function layout() {

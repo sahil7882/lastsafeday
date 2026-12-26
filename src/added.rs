@@ -39,6 +39,7 @@ pub fn outcome(a: &Added, today: Date) -> Outcome {
         action: Action::Due,
         date: Some(a.date),
         term_end: None,
+        notice_by: None,
         notes: if a.date < today {
             vec!["This date has passed.".into()]
         } else {
