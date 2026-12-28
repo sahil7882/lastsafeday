@@ -17,7 +17,7 @@ const TYPES: &[&str] = &[
     "pdf", "docx", "txt", "md", "jpg", "jpeg", "png", "webp", "gif", "heic",
 ];
 /// More than this is probably the wrong folder, such as the home folder.
-const MAX_FILES: usize = 100;
+pub const MAX_FILES: usize = 100;
 /// Files of any kind, because looking at a whole disk takes minutes.
 const MAX_ENTRIES: usize = 20_000;
 

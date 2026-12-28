@@ -699,7 +699,7 @@ fn problems_with_reading_are_explained() {
     assert!(open.get("").1.contains("Gym"), "the old results stay");
 
     let empty = Open::new(&[], None);
-    assert!(empty.get("read").1.contains("Put PDF, Word or text files"));
+    assert!(empty.get("read").1.contains("PDF, Word or text files"));
 }
 
 /// The calendar cell of a day, up to the next one.
@@ -1145,7 +1145,7 @@ fn a_folder_is_chosen_in_the_page() {
     assert_eq!(open.choose(&home.join("empty")).0, 303);
     let page = open.get("").1;
     assert!(
-        !page.contains("Gym") && page.contains("Read documents"),
+        !page.contains("Gym") && page.contains("Add documents"),
         "{page}"
     );
 
@@ -1218,4 +1218,167 @@ fn the_folder_stays_while_documents_are_read() {
     wait(&open);
     assert!(open.folder.join("facts.json").exists());
     assert_eq!(open.choose(&other).0, 303);
+}
+
+impl Open {
+    /// Sends files as the form in the page does.
+    fn upload(&self, files: &[(&str, &[u8])], origin: &str) -> (u16, String) {
+        let mut body = Vec::new();
+        for (name, bytes) in files {
+            let head = format!(
+                "--xyz\r\nContent-Disposition: form-data; name=\"files\"; filename=\"{name}\"\r\n\r\n"
+            );
+            body.extend([head.as_bytes(), bytes, b"\r\n"].concat());
+        }
+        body.extend(b"--xyz--\r\n");
+        let mut stream = TcpStream::connect(&self.host).unwrap();
+        write!(
+            stream,
+            "POST {}upload HTTP/1.1\r\nHost: {}\r\nOrigin: {origin}\r\nContent-Type: multipart/form-data; boundary=xyz\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            self.root, self.host, body.len()
+        )
+        .unwrap();
+        stream.write_all(&body).unwrap();
+        let mut reply = Vec::new();
+        stream.read_to_end(&mut reply).unwrap();
+        let reply = String::from_utf8_lossy(&reply).into_owned();
+        (reply[9..12].parse().unwrap(), reply)
+    }
+
+    /// Uploads, and returns what the page says about it.
+    fn add(&self, files: &[(&str, &[u8])]) -> String {
+        let (code, reply) = self.upload(files, &format!("http://{}", self.host));
+        assert!(code == 303 && reply.contains("location: read"), "{reply}");
+        self.get("read").1
+    }
+
+    /// All files in the folder, also in folders below it.
+    fn files(&self) -> Vec<String> {
+        fn list(dir: &std::path::Path, base: &std::path::Path, all: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    list(&path, base, all);
+                } else {
+                    let name = path.strip_prefix(base).unwrap().to_str().unwrap();
+                    all.push(name.replace('\\', "/"));
+                }
+            }
+        }
+        let mut all = Vec::new();
+        list(&self.folder, &self.folder, &mut all);
+        all.sort();
+        all
+    }
+}
+
+#[test]
+fn documents_are_added_in_the_page() {
+    let (port, _) = ollama(vec![("ONE", says("stop", &guarantee("one")))]);
+    let open = Open::with_model(&[], None, port);
+    assert!(open.get("").1.contains(">Add documents</a>"));
+    let page = open.get("read").1;
+    assert!(
+        page.contains("type=\"file\"") && page.contains("multiple"),
+        "{page}"
+    );
+    let page = open.add(&[
+        ("one.txt", GUARANTEE.as_bytes()),
+        ("scan.pdf", b"\x00\xff\r\n--x"),
+    ]);
+    assert!(page.contains("2 documents were added"), "{page}");
+    assert!(page.contains("Read 2 documents"), "{page}");
+    assert_eq!(open.files(), ["one.txt", "scan.pdf"]);
+    let saved = std::fs::read(open.folder.join("scan.pdf")).unwrap();
+    assert_eq!(saved, b"\x00\xff\r\n--x");
+    // It says so only once.
+    assert!(!open.get("read").1.contains("were added"));
+}
+
+#[test]
+fn a_document_never_replaces_another_one() {
+    let open = Open::new(&[("a.txt", "first")], None);
+    let page = open.add(&[
+        ("a.txt", b"second"),
+        ("a.txt", b"third"),
+        ("a.txt", b"first"),
+    ]);
+    assert_eq!(open.files(), ["a (2).txt", "a (3).txt", "a.txt"]);
+    for (name, text) in [
+        ("a.txt", "first"),
+        ("a (2).txt", "second"),
+        ("a (3).txt", "third"),
+    ] {
+        let saved = std::fs::read_to_string(open.folder.join(name)).unwrap();
+        assert_eq!(saved, text);
+    }
+    assert!(page.contains("a (2).txt"), "{page}");
+    // The same document again isn't another one.
+    assert!(page.contains("already in the folder"), "{page}");
+}
+
+#[test]
+fn only_documents_are_added_and_only_in_the_folder() {
+    let open = Open::new(&[], None);
+    let above = open.folder.parent().unwrap().join("up-lastsafeday.txt");
+    for name in [
+        "../up-lastsafeday.txt",
+        "..\\up-lastsafeday.txt",
+        "/tmp/up-lastsafeday.txt",
+        "C:\\x\\up-lastsafeday.txt",
+    ] {
+        open.add(&[(name, b"x")]);
+    }
+    assert!(!above.exists());
+    assert_eq!(open.files(), ["up-lastsafeday.txt"]);
+    // None of these is a document, or a name that every system can use.
+    for name in [
+        "facts.json",
+        "run.exe",
+        "x",
+        "",
+        ".hidden.txt",
+        "..",
+        "con.txt",
+        "a:b.txt",
+        "what?.txt",
+        "a\tb.txt",
+    ] {
+        let page = open.add(&[(name, b"x")]);
+        assert_eq!(open.files(), ["up-lastsafeday.txt"], "{name}");
+        if !name.is_empty() {
+            assert!(page.contains("role=\"alert\""), "{name}: {page}");
+        }
+    }
+    let page = open.add(&[("<b>.exe", b"x"), ("empty.txt", b"")]);
+    assert!(
+        page.contains("&#60;b&#62;.exe") && !page.contains("<b>.exe"),
+        "{page}"
+    );
+    assert!(page.contains("empty.txt"), "{page}");
+    assert_eq!(open.files(), ["up-lastsafeday.txt"]);
+    let (code, _) = open.upload(&[("evil.txt", b"x")], "https://evil.example");
+    assert_eq!(code, 404);
+    assert_eq!(open.files(), ["up-lastsafeday.txt"]);
+}
+
+#[test]
+fn too_much_is_refused_and_the_rest_is_added() {
+    let open = Open::new(&[], None);
+    let large = vec![b'x'; 50 * 1024 * 1024 + 1];
+    let page = open.add(&[("large.txt", &large), ("small.txt", b"x")]);
+    assert_eq!(open.files(), ["small.txt"]);
+    assert!(
+        page.contains("large.txt") && page.contains("50 MB"),
+        "{page}"
+    );
+    let names: Vec<String> = (0..101).map(|i| format!("n{i}.txt")).collect();
+    let many: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), n.as_bytes())).collect();
+    let page = open.add(&many);
+    assert_eq!(open.files().len(), 100);
+    assert!(page.contains("100 documents"), "{page}");
+    assert!(
+        page.contains("Read 100 documents"),
+        "the folder still works"
+    );
 }

@@ -3,6 +3,7 @@
 
 use super::App;
 use super::theme::Chosen;
+use super::upload::Added;
 use super::view::{self, Top};
 use crate::facts::FactsFile;
 use crate::scan::{Plan, State as FileState};
@@ -67,6 +68,7 @@ struct Page {
     new: usize,
     /// Why it isn't running, or can't.
     note: String,
+    added: Added,
 }
 
 struct File {
@@ -263,6 +265,12 @@ pub fn page(app: &App, look: Chosen) -> Result<String> {
         moved: false,
         new: 0,
         note: String::new(),
+        added: app
+            .added
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .unwrap_or_default(),
     };
     if let Some(files) = running {
         let files = files.into_iter().enumerate().map(|(i, name)| File {

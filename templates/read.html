@@ -11,6 +11,7 @@
 {% block content %}
 <header class="bar"><h1>Documents</h1></header>
 <main id="main"{% if progress.is_some() %} data-running{% endif %}>
+<div class="stack">
 <section class="card">
 {% if let Some(p) = progress %}
 <h2>Reading your documents</h2>
@@ -23,11 +24,11 @@
 {% if finished && new == 0 %}<p role="status"><a href="./">See your deadlines</a></p>{% endif %}
 {% if !note.is_empty() %}<p class="problem" role="alert">{{ note }}</p>{% endif %}
 {% if files.is_empty() %}
-<p>Put PDF, Word or text files, or photos, into the folder “{{ top.folder }}”. Then load this page again.</p>
+<p>Add PDF, Word or text files, or photos. You can also put them into the folder “{{ top.folder }}” yourself.</p>
 {% else if known && new == 0 %}
 {% if moved %}<p>A file was removed, renamed or copied. No document has to be read for that.</p>
 <form method="post" action="read/start"><button class="primary">Update the results</button></form>
-{% else %}<p>There is nothing new to read. After you add or change a document in the folder “{{ top.folder }}”, load this page again.</p>{% endif %}
+{% else %}<p>There is nothing new to read. After you change a document in the folder “{{ top.folder }}”, load this page again.</p>{% endif %}
 {% call everything() %}{% endcall %}
 {% else %}
 {% if known && new < files.len() %}<p>Only new and changed documents are read. The others keep their results.</p>{% endif %}
@@ -39,6 +40,18 @@
 {% endif %}
 {% endif %}
 </section>
+<section class="card">
+<h2>Add documents</h2>
+{% if added.added > 0 %}<p role="status">{{ added.added }} document{% if added.added != 1 %}s were{% else %} was{% endif %} added.</p>{% endif %}
+{% for n in added.notes %}<p>{{ n }}</p>{% endfor %}
+{% if !added.problems.is_empty() %}<div class="problem" role="alert">{% for p in added.problems %}<p>{{ p }}</p>{% endfor %}</div>{% endif %}
+<form class="drop" method="post" action="upload" enctype="multipart/form-data">
+<label><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3.5M6 7.2l4-3.7 4 3.7M3.5 13.5v3.3h13v-3.3"/></svg><b>Choose files<i>, or drop them here</i></b> <span>They are copied into the folder “{{ top.folder }}”</span>
+<input type="file" name="files" multiple required accept=".pdf,.docx,.txt,.md,.jpg,.jpeg,.png,.webp,.gif"></label>
+<button>Add</button>
+</form>
+</section>
+</div>
 {% if !files.is_empty() %}
 <section class="card">
 <h2>In the folder “{{ top.folder }}”</h2>
