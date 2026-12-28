@@ -3,7 +3,7 @@
 
 use super::App;
 use super::theme::Chosen;
-use super::view::{Top, weekday};
+use super::view::{self, Top};
 use crate::facts::FactsFile;
 use crate::scan::{Plan, State as FileState};
 use crate::{ai, folder, scan};
@@ -209,35 +209,36 @@ fn read(app: &App, plan: &Plan) -> Result<bool> {
     Ok(true)
 }
 
-/// The link to this page, which says if there is something to do.
-pub fn link(app: &App, facts: Option<&FactsFile>) -> String {
+/// What there is to do here, in words and as a short sign for the menu. Both are
+/// empty if there is nothing.
+pub fn link(app: &App, facts: Option<&FactsFile>) -> (String, String) {
     let p = app.reading.progress();
     if p.running && p.all > 0 {
-        return format!("Reading {} of {}", p.done + 1, p.all);
+        let (n, all) = (p.done + 1, p.all);
+        return (format!("Reading {n} of {all}"), format!("{n}/{all}"));
     }
-    let Some(facts) = facts else {
-        return "Read documents".into();
-    };
     let Ok(plan) = scan::look(&app.folder()) else {
-        return "Read again".into();
+        return Default::default();
     };
     let count = |s| plan.files.iter().filter(|f| f.state == s).count();
     let (new, changed) = if plan.known {
         (count(FileState::New), count(FileState::Changed))
     } else {
-        let known = |f: &&scan::File| facts.documents.iter().all(|d| d.file != f.name);
-        (plan.files.iter().filter(known).count(), 0)
+        let documents = facts.map_or(&[][..], |f| &f.documents);
+        let new = |f: &&scan::File| documents.iter().all(|d| d.file != f.name);
+        (plan.files.iter().filter(new).count(), 0)
     };
-    match (new, changed) {
+    let words = match (new, changed) {
         (0, 0) if plan.known && plan.outdated() && plan.to_read().next().is_none() => {
-            "Update the results".into()
+            return ("Update the results".into(), "!".into());
         }
-        (0, 0) => "Read again".into(),
+        (0, 0) => return Default::default(),
         (1, 0) => "1 new document".into(),
         (n, 0) => format!("{n} new documents"),
         (0, 1) => "1 changed document".into(),
-        (n, m) => format!("Read {} documents", n + m),
-    }
+        (n, m) => format!("{} documents to read", n + m),
+    };
+    (words, (new + changed).to_string())
 }
 
 pub fn page(app: &App, look: Chosen) -> Result<String> {
@@ -252,12 +253,7 @@ pub fn page(app: &App, look: Chosen) -> Result<String> {
     };
     let done = progress.as_ref().map_or(0, |p| p.done);
     let mut page = Page {
-        top: Top {
-            theme: look.name(),
-            folder: app.name(),
-            today: weekday((app.today)()),
-            ..Top::default()
-        },
+        top: view::menu(app, look, "documents"),
         model: app.model.clone(),
         files: vec![],
         progress,

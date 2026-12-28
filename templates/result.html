@@ -5,8 +5,8 @@
 {% block content %}
 {% let home = false %}
 {% let h = &hero %}
-<nav class="path" aria-label="Go to">
-<a href="{{ top.root }}">Calendar and list</a>
+<nav class="path bar" aria-label="Go to">
+<a href="{{ top.root }}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4.5 6.5 10l5.5 5.5"/></svg>Overview</a>
 <p>{% if let Some(k) = earlier %}<a rel="prev" href="{{ top.root }}result/{{ k }}">Previous</a>{% endif %} {% if let Some(k) = later %}<a rel="next" href="{{ top.root }}result/{{ k }}">Next</a>{% endif %}</p>
 </nav>
 {% include "hero.html" %}

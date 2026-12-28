@@ -3,7 +3,7 @@
 {% block class %}message{% endblock %}
 {% block script %}{% endblock %}
 {% block content %}
-<main id="main">
+<main id="main" class="card">
 <h1 id="adding">{% if entry.fields.old.is_empty() %}Add a reminder{% else %}Change your reminder{% endif %}</h1>
 <p>For something without a document here, such as a passport or a voucher. You are reminded 30 and 7 days before the last day, or 9 months before if the name has “passport” in it.</p>
 {% if !problem.is_empty() %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}

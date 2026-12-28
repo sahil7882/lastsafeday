@@ -23,8 +23,12 @@ pub struct Top {
     pub theme: &'static str,
     pub folder: String,
     pub today: String,
-    /// The words of the link to the page that reads documents.
+    /// What there is to do with the documents, such as "1 new document". Or empty.
     pub reading: String,
+    /// The same for the menu, such as "1".
+    pub badge: String,
+    /// The chosen part of the menu.
+    pub here: &'static str,
 }
 
 /// One deadline in the list.
@@ -91,6 +95,12 @@ struct Home {
     /// How the parts are arranged, so that no large gap is left.
     layout: &'static str,
     calendar: Calendar,
+}
+
+#[derive(Template)]
+#[template(path = "files.html")]
+struct FilesPage {
+    top: Top,
     files: Files,
 }
 
@@ -145,12 +155,30 @@ fn class(s: Status) -> &'static str {
 }
 
 pub fn top(app: &App, look: Chosen, r: &Results, root: &'static str) -> Top {
+    let (reading, badge) = reading::link(app, r.facts.as_ref());
     Top {
         root,
         theme: look.name(),
         folder: app.name(),
         today: weekday(r.today),
-        reading: reading::link(app, r.facts.as_ref()),
+        reading,
+        badge,
+        here: "overview",
+    }
+}
+
+/// For a page that also works if the results can't be shown.
+pub fn menu(app: &App, look: Chosen, here: &'static str) -> Top {
+    let r = app.results().ok();
+    let (reading, badge) = reading::link(app, r.as_ref().and_then(|r| r.facts.as_ref()));
+    Top {
+        theme: look.name(),
+        folder: app.name(),
+        today: weekday((app.today)()),
+        reading,
+        badge,
+        here,
+        ..Top::default()
     }
 }
 
@@ -182,9 +210,18 @@ pub fn home(app: &App, look: Chosen, r: &Results, month: Option<&str>) -> Result
         later,
         layout,
         calendar: calendar::build(r, month),
-        files: files::list(r),
     }
     .render()?)
+}
+
+/// The calendar file and the letters.
+pub fn files(app: &App, look: Chosen, r: &Results) -> Result<String> {
+    let top = Top {
+        here: "files",
+        ..top(app, look, r, "")
+    };
+    let files = files::list(r);
+    Ok(FilesPage { top, files }.render()?)
 }
 
 /// Chooses the arrangement that leaves the smaller gap, from about how tall the
@@ -192,11 +229,9 @@ pub fn home(app: &App, look: Chosen, r: &Results, month: Option<&str>) -> Result
 fn layout(soon: usize, later: usize) -> &'static str {
     const CALENDAR: usize = 750;
     const ROW: usize = 78;
-    // The card with the files is always below.
-    const FILES: usize = 200;
     let tall = soon * ROW;
     let across = CALENDAR.abs_diff(tall);
-    let below = (CALENDAR + FILES + later * ROW / 2).abs_diff(tall);
+    let below = (CALENDAR + later * ROW / 2).abs_diff(tall);
     match soon {
         0 => "alone",
         _ if below < across => "crowded",

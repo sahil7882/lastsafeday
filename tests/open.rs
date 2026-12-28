@@ -395,7 +395,7 @@ fn the_time_left_is_the_time_to_act() {
         file.contains("Storage") && !file.contains("Parking"),
         "{file}"
     );
-    let page = open.get("").1;
+    let page = open.get("files").1;
     let line = card(&page).lines().find(|l| l.contains("Parking")).unwrap();
     assert!(line.contains("no last day to give notice"), "{line}");
 }
@@ -865,10 +865,9 @@ fn demo() -> Open {
     open
 }
 
-/// The part of the start page with the files.
+/// The content of the page with the files.
 fn card(page: &str) -> &str {
-    let card = page.split("Files for you").nth(1).unwrap();
-    card.split("</section>").next().unwrap()
+    page.split("<main").nth(1).unwrap()
 }
 
 fn is_download(reply: &str, kind: &str) -> bool {
@@ -880,7 +879,7 @@ fn is_download(reply: &str, kind: &str) -> bool {
 #[test]
 fn the_calendar_file_can_be_downloaded() {
     let open = demo();
-    let page = open.get("").1;
+    let page = open.get("files").1;
     let card = card(&page);
     assert!(
         card.contains("href=\"files/calendar\" download=\"deadlines.ics\""),
@@ -926,7 +925,7 @@ fn the_calendar_file_can_be_downloaded() {
 #[test]
 fn only_confirmed_contracts_have_a_letter() {
     let open = demo();
-    let page = open.get("").1;
+    let page = open.get("files").1;
     let mut letters = 0;
     for result in open.results() {
         let path = result.replace("result/", "files/letter/");
@@ -955,7 +954,7 @@ fn only_confirmed_contracts_have_a_letter() {
 #[test]
 fn an_answered_contract_is_in_the_calendar_but_has_no_letter() {
     let open = Open::new(&[("phone.txt", PHONE)], Some(phone()));
-    let page = open.get("").1;
+    let page = open.get("files").1;
     assert!(!card(&page).contains("files/calendar"), "{page}");
     assert!(card(&page).contains("needs your answer"), "{page}");
     let result = open.results()[0].clone();
@@ -963,7 +962,7 @@ fn an_answered_contract_is_in_the_calendar_but_has_no_letter() {
         &format!("{result}/answer"),
         "fact=start_date&value=2026-04-03",
     );
-    let page = open.get("").1;
+    let page = open.get("files").1;
     assert!(card(&page).contains("files/calendar"), "{page}");
     assert!(!card(&page).contains("files/letter"), "{page}");
     assert!(open.get("files/calendar").1.contains("Check: "));
@@ -980,7 +979,7 @@ fn a_date_is_added_changed_and_removed() {
     assert!(
         open.get("")
             .1
-            .contains("href=\"add\" data-popup>Add a reminder<")
+            .contains("href=\"add\" data-popup aria-label=\"Add a reminder\"")
     );
     let page = open.get("add").1;
     assert!(
