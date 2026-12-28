@@ -19,7 +19,7 @@ mod view;
 use crate::answers::{self, Answer};
 use crate::check::Outcome;
 use crate::facts::FactsFile;
-use crate::{folder, output};
+use crate::{ai, folder, output};
 use anyhow::{Context, Result};
 use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
@@ -79,6 +79,8 @@ struct App {
     reading: Reading,
     /// What happened to the documents that were added last.
     added: Mutex<Option<upload::Added>>,
+    /// Why the API key couldn't be saved. Shown once.
+    key_problem: Mutex<String>,
     last: Mutex<Option<(Stamp, Arc<Results>)>>,
 }
 
@@ -134,6 +136,7 @@ pub fn serve(
             port,
             reading: Reading::default(),
             added: Mutex::new(None),
+            key_problem: Mutex::default(),
             last: Mutex::new(None),
         });
         ready(&format!("http://{}{}", app.host, app.root()));
@@ -162,6 +165,8 @@ fn routes(app: Arc<App>) -> Router {
         .route("/files/calendar", get(files::get_calendar))
         .route("/files/letter/{key}", get(files::get_letter))
         .route("/read", get(read))
+        .route("/key", post(save_key))
+        .route("/key/remove", post(remove_key))
         // Each file has its own limit, see `upload`.
         .route(
             "/upload",
@@ -319,13 +324,26 @@ async fn read_state(State(app): State<Arc<App>>) -> impl IntoResponse {
 }
 
 #[derive(Deserialize)]
-struct Start {
-    /// Set if unchanged documents should be read, too.
-    all: Option<String>,
+struct NewKey {
+    key: String,
 }
 
-async fn read_start(State(app): State<Arc<App>>, Form(sent): Form<Start>) -> Redirect {
-    reading::start(&app, sent.all.is_some());
+/// Asks Anthropic if the key works before it is saved. That costs nothing.
+async fn save_key(State(app): State<Arc<App>>, Form(sent): Form<NewKey>) -> Redirect {
+    app.change_key(move || {
+        let key = ai::key::check(&sent.key)?;
+        ai::Claude::with_key(ai::CLAUDE_MODELS[0].0, key)?;
+        ai::key::save(key)
+    })
+    .await
+}
+
+async fn remove_key(State(app): State<Arc<App>>) -> Redirect {
+    app.change_key(ai::key::remove).await
+}
+
+async fn read_start(State(app): State<Arc<App>>, Form(wish): Form<reading::Start>) -> Redirect {
+    reading::start(&app, wish);
     Redirect::to("../read")
 }
 
@@ -415,6 +433,23 @@ impl App {
         }
         let needs = !self.has_folder() && !ALWAYS.contains(&rest);
         needs.then(|| Redirect::to(&format!("{root}folder")).into_response())
+    }
+
+    /// Runs apart from the pages, because it can wait for the network or for the
+    /// user to unlock the password store.
+    async fn change_key(&self, work: impl FnOnce() -> Result<()> + Send + 'static) -> Redirect {
+        let result = tokio::task::spawn_blocking(work).await;
+        let problem = match result {
+            Ok(Ok(())) => String::new(),
+            Ok(Err(e)) => format!("{e:#}."),
+            Err(_) => "The key couldn't be changed.".into(),
+        };
+        *self
+            .key_problem
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = problem;
+        // An absolute address, because the pages are at different depths.
+        Redirect::to(&format!("{}read", self.root()))
     }
 
     /// The name of the folder, for the user.

@@ -10,7 +10,7 @@ use crate::scan::{Plan, State as FileState};
 use crate::{ai, folder, scan};
 use anyhow::{Context, Result, ensure};
 use askama::Template;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
@@ -69,6 +69,14 @@ struct Page {
     /// Why it isn't running, or can't.
     note: String,
     added: Added,
+    /// How many documents Claude would get: the new ones, or all if none is new.
+    count: usize,
+    /// There is an API key for Claude.
+    key: bool,
+    /// It is in the environment, so the page can't remove it.
+    fixed_key: bool,
+    key_problem: String,
+    models: [(&'static str, &'static str); 3],
 }
 
 struct File {
@@ -137,9 +145,21 @@ fn time_left(seconds: u64, done: usize, all: usize) -> String {
     }
 }
 
+/// What the user chose.
+#[derive(Deserialize)]
+pub struct Start {
+    /// Set if unchanged documents should be read, too.
+    all: Option<String>,
+    /// A model of Claude, if the documents may be sent to Anthropic.
+    claude: Option<String>,
+    /// How many documents the page said it would send.
+    count: Option<usize>,
+}
+
 /// Starts to read new and changed documents, or all of them. Nothing is saved
 /// before every document is read.
-pub fn start(app: &Arc<App>, everything: bool) {
+pub fn start(app: &Arc<App>, wish: Start) {
+    let everything = wish.all.is_some();
     let mut state = app.reading.state();
     if matches!(*state, State::Running { .. }) {
         return;
@@ -149,6 +169,17 @@ pub fn start(app: &Arc<App>, everything: bool) {
             !plan.files.is_empty(),
             "There are no documents in this folder."
         );
+        if let Some(model) = &wish.claude {
+            ensure!(
+                ai::CLAUDE_MODELS.iter().any(|(id, _)| id == model),
+                "Choose one of the models."
+            );
+            // The user has agreed to send these documents, and no other ones.
+            ensure!(
+                wish.count == Some(plan.to_read().count()),
+                "The documents have changed, so nothing was sent. Look at the list again."
+            );
+        }
         Ok(plan)
     });
     let plan = match plan {
@@ -172,7 +203,7 @@ pub fn start(app: &Arc<App>, everything: bool) {
     let app = Arc::clone(app);
     std::thread::spawn(move || {
         // A crash must not leave the page waiting forever.
-        let work = std::panic::AssertUnwindSafe(|| read(&app, &plan));
+        let work = std::panic::AssertUnwindSafe(|| read(&app, &plan, wish.claude));
         let end = match std::panic::catch_unwind(work) {
             Ok(Ok(true)) => State::Done,
             Ok(Ok(false)) => State::Stopped,
@@ -184,20 +215,19 @@ pub fn start(app: &Arc<App>, everything: bool) {
 }
 
 /// Returns false if it was stopped. Then nothing has changed.
-fn read(app: &App, plan: &Plan) -> Result<bool> {
-    let model = if plan.to_read().next().is_some() {
-        Some(ai::Ollama::connect(app.port, &app.model)?)
-    } else {
-        None
+fn read(app: &App, plan: &Plan, claude: Option<String>) -> Result<bool> {
+    let reader: Option<Box<dyn ai::Reader>> = match claude {
+        _ if plan.to_read().next().is_none() => None,
+        Some(model) => Some(Box::new(ai::Claude::connect(&model)?)),
+        None => Some(Box::new(ai::Ollama::connect(app.port, &app.model)?)),
     };
-    let model = model.as_ref().map(|m| m as &dyn ai::Reader);
     let progress = |n: usize, _: &str| {
         if let State::Running { done, .. } = &mut *app.reading.state() {
             *done = n - 1;
         }
         !app.reading.stop.load(Ordering::Relaxed)
     };
-    let Some(new) = scan::scan(&app.folder(), plan, model, &progress) else {
+    let Some(new) = scan::scan(&app.folder(), plan, reader.as_deref(), &progress)? else {
         return Ok(false);
     };
     let path = folder::facts_path(&app.folder());
@@ -271,6 +301,16 @@ pub fn page(app: &App, look: Chosen) -> Result<String> {
             .unwrap_or_else(PoisonError::into_inner)
             .take()
             .unwrap_or_default(),
+        count: 0,
+        key: ai::key::get().is_some(),
+        fixed_key: ai::key::from_environment().is_some(),
+        key_problem: std::mem::take(
+            &mut *app
+                .key_problem
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        ),
+        models: ai::CLAUDE_MODELS,
     };
     if let Some(files) = running {
         let files = files.into_iter().enumerate().map(|(i, name)| File {
@@ -293,6 +333,10 @@ pub fn page(app: &App, look: Chosen) -> Result<String> {
                 page.known = plan.known;
                 page.new = plan.to_read().count();
                 page.moved = page.new == 0 && plan.outdated();
+                page.count = match page.new {
+                    0 => plan.files.len(),
+                    n => n,
+                };
                 let mut files = plan.files;
                 // What has to be read comes first.
                 files.sort_by_key(|f| f.state == FileState::Read);

@@ -19,18 +19,33 @@ struct Cli {
     command: Option<Command>,
 }
 
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+enum Reader {
+    /// A model on this computer, with Ollama.
+    Local,
+    /// Claude, on Anthropic's servers.
+    Claude,
+}
+
 #[derive(Subcommand)]
 enum Command {
-    /// Read the documents in a folder with an AI model on this computer.
+    /// Read the documents in a folder with an AI model, on this computer or with Claude.
     ///
-    /// Needs Ollama (https://ollama.com). Documents aren't sent anywhere. The next time,
-    /// only new and changed documents are read.
+    /// On this computer, it needs Ollama (https://ollama.com), and documents aren't sent
+    /// anywhere. The next time, only new and changed documents are read.
     Scan {
         #[arg(default_value = ".")]
         folder: PathBuf,
-        /// A model that you installed with "ollama pull".
-        #[arg(long, default_value = ai::DEFAULT_MODEL)]
-        model: String,
+        /// Who reads the documents. Claude reads better, but the documents are sent to
+        /// Anthropic, and your API key pays for it.
+        #[arg(long, value_enum, default_value_t = Reader::Local)]
+        with: Reader,
+        /// Send the documents to Claude without asking first.
+        #[arg(long)]
+        yes: bool,
+        /// A model that you installed with "ollama pull", or a model of Claude.
+        #[arg(long)]
+        model: Option<String>,
         /// Read all documents again, and replace facts.json.
         #[arg(long)]
         replace: bool,
@@ -147,6 +162,8 @@ fn main() -> Result<()> {
         }
         Command::Scan {
             folder,
+            with,
+            yes,
             model,
             replace,
             port,
@@ -170,18 +187,28 @@ fn main() -> Result<()> {
                 1 => println!("1 document hasn't changed."),
                 n => println!("{n} documents haven't changed."),
             }
-            let ollama = if new > 0 {
-                Some(ai::Ollama::connect(port, &model)?)
-            } else {
+            let reader: Option<Box<dyn ai::Reader>> = if new == 0 {
                 println!("Nothing new to read.");
                 None
+            } else if with == Reader::Claude {
+                let model = model.unwrap_or_else(|| ai::CLAUDE_MODELS[0].0.into());
+                // A wrong key shows up before the question.
+                let claude = ai::Claude::connect(&model)?;
+                anyhow::ensure!(
+                    yes || agrees(&plan, &model)?,
+                    "Nothing was sent. Use --yes if nobody can answer the question"
+                );
+                Some(Box::new(claude))
+            } else {
+                let model = model.as_deref().unwrap_or(ai::DEFAULT_MODEL);
+                Some(Box::new(ai::Ollama::connect(port, model)?))
             };
-            let ollama = ollama.as_ref().map(|o| o as &dyn ai::Reader);
             let progress = |n: usize, file: &str| {
                 println!("Reading {n} of {new}: {}", output::plain(file));
                 true
             };
-            quietly(|| scan::scan(&folder, &plan, ollama, &progress))
+            quietly(|| scan::scan(&folder, &plan, reader.as_deref(), &progress))
+                .context("nothing was changed")?
                 .context("reading was stopped")?
                 .save(&folder)?;
             println!();
@@ -252,6 +279,18 @@ fn without_terminal() -> Result<()> {
         let _ = std::io::stdin().read_line(&mut String::new());
     }
     ended
+}
+
+/// Asks before documents leave this computer.
+fn agrees(plan: &scan::Plan, model: &str) -> Result<bool> {
+    println!("These documents are sent to Anthropic, with everything in them, also ID numbers:");
+    for f in plan.to_read() {
+        println!("  {}", output::plain(&f.name));
+    }
+    println!("{model} reads them, and your API key pays for it. Send them? Type yes:");
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    Ok(answer.trim().eq_ignore_ascii_case("yes"))
 }
 
 fn load_facts(path: &Path) -> Result<FactsFile> {

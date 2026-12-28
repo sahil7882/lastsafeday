@@ -4,7 +4,7 @@ mod letters;
 mod memory;
 mod quotes;
 
-use crate::ai::{Reader, Reading};
+use crate::ai::{Reader, Reading, Stop};
 use crate::facts::{Document, FactsFile, Kind, Unclear};
 use crate::read::{self, Content};
 use crate::redact;
@@ -94,13 +94,13 @@ impl Scanned {
 /// Reads the documents of the plan. One that can't be read becomes a question, so
 /// it still shows up in the results. `progress` is asked before each one, and
 /// returns false to stop. Then there is no result. Without an AI, nothing new is
-/// read.
+/// read. An error means that nothing can be read anymore.
 pub fn scan(
     folder: &Path,
     plan: &Plan,
     ai: Option<&dyn Reader>,
     progress: &dyn Fn(usize, &str) -> bool,
-) -> Option<Scanned> {
+) -> Result<Option<Scanned>> {
     let mut known = Vec::new();
     let mut signs = Vec::new();
     let mut n = 0;
@@ -115,9 +115,9 @@ pub fn scan(
         } else {
             n += 1;
             if !progress(n, &f.name) {
-                return None;
+                return Ok(None);
             }
-            one(folder, f, ai)
+            one(folder, f, ai)?
         };
         signs.push(letters::Signs::new(&text, k.changes));
         known.push(k);
@@ -139,14 +139,14 @@ pub fn scan(
     }
     let mut facts = FactsFile { documents };
     redact::facts(&mut facts);
-    Some(Scanned {
+    Ok(Some(Scanned {
         facts,
         documents: known,
-    })
+    }))
 }
 
 /// Reads one document. Returns it with its text.
-fn one(folder: &Path, f: &File, ai: Option<&dyn Reader>) -> (Known, String) {
+fn one(folder: &Path, f: &File, ai: Option<&dyn Reader>) -> Result<(Known, String)> {
     let file = &f.name;
     let known = |document, changes, copied, complete| Known {
         mark: f.mark.clone(),
@@ -157,18 +157,18 @@ fn one(folder: &Path, f: &File, ai: Option<&dyn Reader>) -> (Known, String) {
     };
     let Some(ai) = ai else {
         let d = not_read(file, "there is no model to read it");
-        return (known(d, false, None, false), String::new());
+        return Ok((known(d, false, None, false), String::new()));
     };
     let mut source = read::read(folder, file);
     let path = folder.join(file);
     let mut complete = true;
     let copied = match &source.content {
-        Content::Photo => Some(copy_photo(&path, ai)),
-        Content::Scan => Some(copy_pages(&path, &source.scanned, ai)),
+        Content::Photo => Some(goes_on(copy_photo(&path, ai))?),
+        Content::Scan => Some(goes_on(copy_pages(&path, &source.scanned, ai))?),
         Content::Text(pages) if !source.scanned.is_empty() => {
             // If this fails, the text is still used. `check` says which
             // pages are pictures either way.
-            let copy = copy_pages(&path, &source.scanned, ai);
+            let copy = goes_on(copy_pages(&path, &source.scanned, ai))?;
             complete = copy.is_ok();
             copy.ok().map(|c| Ok(add(pages, &source.scanned, &c)))
         }
@@ -186,8 +186,7 @@ fn one(folder: &Path, f: &File, ai: Option<&dyn Reader>) -> (Known, String) {
     }
     let mut text = read::printable(file, &source);
     let reading = match source.content.clone() {
-        Content::Text(_) => ai
-            .read(&text)
+        Content::Text(_) => goes_on(ai.read(&text))?
             .map(|mut r| {
                 quotes::repair(source, &mut r);
                 r
@@ -204,7 +203,15 @@ fn one(folder: &Path, f: &File, ai: Option<&dyn Reader>) -> (Known, String) {
     let changes = reading.as_ref().is_ok_and(|r| r.changes_another);
     complete &= reading.is_ok();
     let document = reading.map_or_else(|why| not_read(file, &why), |r| document(file, r));
-    (known(document, changes, copied, complete), text)
+    Ok((known(document, changes, copied, complete), text))
+}
+
+/// Separates an error about one document from one that ends the reading.
+fn goes_on<T>(result: Result<T>) -> Result<Result<T>> {
+    match result {
+        Err(e) if e.is::<Stop>() => Err(e),
+        other => Ok(other),
+    }
 }
 
 /// The copy is only used to report facts. `check` looks at the file again, so
