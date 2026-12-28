@@ -976,7 +976,11 @@ fn a_date_is_added_changed_and_removed() {
     let read = |name: &str| {
         std::fs::read_to_string(open.folder.join("lastsafeday").join(name)).unwrap_or_default()
     };
-    assert!(open.get("").1.contains("href=\"add\" data-popup aria-label=\"Add a reminder\""));
+    assert!(
+        open.get("")
+            .1
+            .contains("href=\"add\" data-popup aria-label=\"Add a reminder\"")
+    );
     let page = open.get("add").1;
     assert!(
         page.contains("name=\"title\"") && page.contains("min=\"2026-12-10\""),

@@ -142,9 +142,9 @@ p, li, h1, h2, h3, code, .text { overflow-wrap: anywhere; }
 .problem { margin-bottom: 12px; font-size: 14px; line-height: 20px; color: var(--ember); }
 
 /* Home: the calendar and the list */
-.home main { display: grid; grid-template: "calendar soon" "later later" / minmax(0, 1fr) 392px; gap: 16px; align-items: start; margin-top: 16px; }
+.home main { display: grid; grid-template: "calendar soon" "later later" / minmax(0, 1fr) 376px; gap: 16px; align-items: start; margin-top: 16px; }
 /* More to do soon than the calendar is tall */
-.home .crowded { grid-template: "calendar soon" auto "later soon" 1fr / minmax(0, 1fr) 392px; }
+.home .crowded { grid-template: "calendar soon" auto "later soon" 1fr / minmax(0, 1fr) 376px; }
 .home .alone { grid-template: "calendar" auto "later" auto / minmax(0, 1fr); }
 .calendar { grid-area: calendar; padding-top: 16px; }
 .calendar header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
@@ -158,7 +158,7 @@ p, li, h1, h2, h3, code, .text { overflow-wrap: anywhere; }
 .months b { display: inline-block; min-width: 20px; margin-left: 4px; padding: 0 6px; border-radius: 10px; background: var(--sun); color: var(--ink); font-size: 12px; line-height: 20px; text-align: center; }
 table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-width: 1px 0 0 1px; border-radius: 8px; overflow: hidden; }
 th { padding: 6px 8px; border: 1px solid var(--line); border-width: 0 1px 1px 0; text-align: left; font-size: 13px; font-weight: 400; color: var(--muted); }
-td { position: relative; height: 84px; padding: 6px; border: 1px solid var(--line); border-width: 0 1px 1px 0; vertical-align: top; transition: background-color 200ms var(--ease); }
+td { position: relative; height: 84px; padding: 6px 4px; border: 1px solid var(--line); border-width: 0 1px 1px 0; vertical-align: top; transition: background-color 200ms var(--ease); }
 .number { display: inline-block; min-width: 26px; padding: 0 4px; font-size: 14px; line-height: 26px; font-variant-numeric: tabular-nums; text-align: center; }
 .outside .number { color: var(--muted); }
 .outside { background: light-dark(#fafaf8, #151517); }
@@ -166,11 +166,11 @@ td { position: relative; height: 84px; padding: 6px; border: 1px solid var(--lin
 .left { background: var(--sun-soft); }
 .aiming .left { background: none; }
 .aiming .aim { background: var(--sun-soft); }
-.event { overflow-wrap: anywhere; hyphens: auto; display: block; margin-top: 4px; padding: 4px 8px; border-radius: 6px; font-size: 13px; line-height: 18px; text-decoration: none; }
-.event b { display: block; }
+.event { overflow-wrap: anywhere; hyphens: auto; display: block; margin-top: 4px; padding: 4px 6px; border-radius: 6px; font-size: 13px; line-height: 18px; text-decoration: none; }
+.event b { display: block; font-stretch: 82%; }
 .event span { color: inherit; opacity: 0.85; font-size: 12px; }
 .event.confirmed { background: var(--sun); color: var(--ink); }
-.event.check { border: 2px dashed var(--sun-text); padding: 2px 6px; background: var(--card); color: var(--text); }
+.event.check { border: 2px dashed var(--sun-text); padding: 2px 4px; background: var(--card); color: var(--text); }
 .event:hover { filter: brightness(1.06); }
 .reminder { margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--muted); }
 .legend { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 16px; font-size: 13px; color: var(--second); }
@@ -314,7 +314,7 @@ progress::-moz-progress-bar { background: var(--sun); }
 .folder .place { margin-top: 4px; }
 .use span { margin-left: 12px; color: var(--second); }
 
-@media (max-width: 1379px) {
+@media (max-width: 1419px) {
   .home main, .home .crowded, .home .alone { grid-template: "soon" "calendar" "later" / minmax(0, 1fr); }
 }
 @media (max-width: 1199px) {
