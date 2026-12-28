@@ -3,8 +3,9 @@
 {% block class %}reading folder{% endblock %}
 {% block script %}{% endblock %}
 {% block content %}
+<header class="bar"><h1>Choose a folder</h1></header>
 <main id="main">
-<h1>Choose a folder</h1>
+<section class="card">
 <p>Open the folder with your contracts, warranties and IDs. Folders inside it are read, too.</p>
 {% if !problem.is_empty() %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
 {% if !recent.is_empty() %}
@@ -22,6 +23,6 @@
 {% endfor %}
 </ul>
 <form method="post" action="folder" class="entry"><label>Or type its path <input type="text" name="path" value="{{ typed }}" autocomplete="off" spellcheck="false" required></label><button>Open</button></form>
-{% if back %}<p><a href="./">Back to your deadlines</a></p>{% endif %}
+</section>
 </main>
 {% endblock %}

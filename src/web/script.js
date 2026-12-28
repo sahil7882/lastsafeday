@@ -4,7 +4,7 @@
 
 const $ = (s) => document.querySelector(s);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const wide = matchMedia("(min-width: 1180px)");
+const wide = matchMedia("(min-width: 1200px)");
 const rows = [...document.querySelectorAll(".row, .other")];
 const dated = rows.filter((r) => r.dataset.days !== undefined);
 const current = $("a[data-chosen]");

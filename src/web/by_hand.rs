@@ -66,7 +66,10 @@ pub fn change(o: &Outcome, today: Date) -> Option<Entry> {
 fn form(app: &App, look: Chosen, fields: Fields, problem: String) -> Result<String> {
     let r = app.results()?;
     let html = AddPage {
-        top: top(app, look, &r, ""),
+        top: Top {
+            here: "",
+            ..top(app, look, &r, "")
+        },
         entry: entry(fields, r.today),
         problem,
     };

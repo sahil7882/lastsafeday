@@ -2,7 +2,7 @@
 //! doesn't tell a page the path of a folder, so this page lists the folders.
 
 use super::theme::Chosen;
-use super::view::Top;
+use super::view::{self, Top};
 use super::{App, page};
 use crate::scan;
 use anyhow::{Context, Result, ensure};
@@ -36,8 +36,6 @@ struct FolderPage {
     recent: Vec<Entry>,
     problem: String,
     typed: String,
-    /// There is an open folder to go back to.
-    back: bool,
 }
 
 #[derive(Default, Deserialize)]
@@ -125,9 +123,13 @@ fn list(app: &App, look: Chosen, at: &Path, problem: String, typed: String) -> R
     }
     folders.sort_by_key(|f| f.name.to_lowercase());
     let html = FolderPage {
-        top: Top {
-            theme: look.name(),
-            ..Top::default()
+        top: if app.has_folder() {
+            view::menu(app, look, "folder")
+        } else {
+            Top {
+                theme: look.name(),
+                ..Top::default()
+            }
         },
         at: at.to_string_lossy().into_owned(),
         name: name(at),
@@ -143,7 +145,6 @@ fn list(app: &App, look: Chosen, at: &Path, problem: String, typed: String) -> R
             .collect(),
         problem,
         typed,
-        back: app.has_folder(),
     };
     Ok(html.render()?)
 }

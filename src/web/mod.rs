@@ -153,6 +153,7 @@ fn routes(app: Arc<App>) -> Router {
         .route("/folder", get(choose::show).post(choose::choose))
         .route("/add", get(by_hand::show).post(by_hand::add))
         .route("/remove", post(by_hand::remove))
+        .route("/files", get(all_files))
         .route("/files/calendar", get(files::get_calendar))
         .route("/files/letter/{key}", get(files::get_letter))
         .route("/read", get(read))
@@ -226,6 +227,13 @@ async fn home(State(app): State<Arc<App>>, look: Chosen, Query(wanted): Query<Wa
         look,
         app.results()
             .and_then(|r| view::home(&app, look, &r, month)),
+    )
+}
+
+async fn all_files(State(app): State<Arc<App>>, look: Chosen) -> Response {
+    page(
+        look,
+        app.results().and_then(|r| view::files(&app, look, &r)),
     )
 }
 

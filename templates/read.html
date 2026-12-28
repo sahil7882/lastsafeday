@@ -4,21 +4,23 @@
 <form method="post" action="read/start"><input type="hidden" name="all" value="1"><p>Useful after you changed the model. It replaces all results, but your answers and reminders stay. A copy of the old facts is kept.</p><button>Read all documents</button></form>
 </details>
 {% endmacro %}
-{% block title %}Read documents, lastsafeday{% endblock %}
+{% block title %}Documents, lastsafeday{% endblock %}
 {% block class %}reading{% endblock %}
 {% block script %}{% if progress.is_some() %}<noscript><meta http-equiv="refresh" content="3"></noscript>
 {% endif %}<script src="reading.js" defer></script>{% endblock %}
 {% block content %}
+<header class="bar"><h1>Documents</h1></header>
 <main id="main"{% if progress.is_some() %} data-running{% endif %}>
+<section class="card">
 {% if let Some(p) = progress %}
-<h1>Reading your documents</h1>
+<h2>Reading your documents</h2>
 <p class="progress" role="status"><b data-done>{{ p.done }}</b> of {{ p.all }} read <span data-left>{{ p.left }}</span></p>
 <progress max="{{ p.all }}" value="{{ p.done }}">{{ p.done }} of {{ p.all }}</progress>
 <p>You can leave this page open and do something else. Your results stay as they are until every document is read.</p>
 <form method="post" action="read/stop"><button{% if p.stopping %} disabled{% endif %}>{% if p.stopping %}Stopping after this document{% else %}Stop{% endif %}</button></form>
 {% else %}
-<h1>Read your documents</h1>
-{% if finished && new == 0 %}<p role="status">All documents are read. <a href="./">See your deadlines</a></p>{% endif %}
+<h2>{% if files.is_empty() %}No documents yet{% else if !known || new > 0 %}{{ new }} document{% if new != 1 %}s{% endif %} to read{% else if moved %}The files have changed{% else %}Everything is read{% endif %}</h2>
+{% if finished && new == 0 %}<p role="status"><a href="./">See your deadlines</a></p>{% endif %}
 {% if !note.is_empty() %}<p class="problem" role="alert">{{ note }}</p>{% endif %}
 {% if files.is_empty() %}
 <p>Put PDF, Word or text files, or photos, into the folder “{{ top.folder }}”. Then load this page again.</p>
@@ -36,11 +38,15 @@
 {% if known && new < files.len() %}{% call everything() %}{% endcall %}{% endif %}
 {% endif %}
 {% endif %}
+</section>
 {% if !files.is_empty() %}
+<section class="card">
+<h2>In the folder “{{ top.folder }}”</h2>
 <ul class="files">
 {% for f in files %}<li class="{{ f.state }}">{{ f.name }}{% if !f.word.is_empty() %} <span>{{ f.word }}</span>{% endif %}</li>
 {% endfor %}
 </ul>
+</section>
 {% endif %}
 </main>
 {% endblock %}

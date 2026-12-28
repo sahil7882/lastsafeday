@@ -2,7 +2,7 @@
 <canvas id="horizon" aria-hidden="true"></canvas>
 <div id="beacons" aria-hidden="true"></div>
 <div class="readout">
-<h1 id="title">{{ h.title }}</h1>
+{% if home %}<h2 id="title">{{ h.title }}</h2>{% else %}<h1 id="title">{{ h.title }}</h1>{% endif %}
 {% if !h.count.is_empty() %}
 <p class="count"><b>{{ h.count }}</b> <span>{{ h.unit }}</span></p>
 <p class="until"><span>{{ h.label }}</span> <strong>{{ h.date }}</strong></p>
