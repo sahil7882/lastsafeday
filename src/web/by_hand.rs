@@ -84,7 +84,7 @@ fn save(app: &App, sent: &Fields) -> Result<String> {
     ensure!(new.date >= (app.today)(), "This date has passed.");
     ensure!(new.date <= LAST, "This date is too far away.");
     let title = new.title.clone();
-    added::put(&app.folder, &sent.old, new)?;
+    added::put(&app.folder(), &sent.old, new)?;
     Ok(title)
 }
 
@@ -112,7 +112,7 @@ pub async fn remove(
     look: Chosen,
     Form(sent): Form<Fields>,
 ) -> Response {
-    match added::remove(&app.folder, &sent.title).and_then(|()| app.refresh()) {
+    match added::remove(&app.folder(), &sent.title).and_then(|()| app.refresh()) {
         Ok(_) => Redirect::to("./").into_response(),
         Err(e) => page(look, Err(e)),
     }

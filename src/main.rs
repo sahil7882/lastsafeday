@@ -10,11 +10,13 @@ use lastsafeday::{added, ai, check, dates::show, demo, output, read, scan, web};
 use std::path::{Path, PathBuf};
 
 /// Finds the last safe day to act in your paperwork.
+///
+/// Without a command, it opens the page in the browser, where you choose the folder.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
@@ -33,7 +35,7 @@ enum Command {
         #[arg(long)]
         replace: bool,
         /// The port that Ollama uses on this computer.
-        #[arg(long, default_value_t = 11434)]
+        #[arg(long, default_value_t = ai::PORT)]
         port: u16,
         /// Use this date as today (YYYY-MM-DD).
         #[arg(long)]
@@ -53,6 +55,9 @@ enum Command {
     Open {
         #[arg(default_value = ".")]
         folder: PathBuf,
+        /// Choose the folder in the page. It starts with the one from last time.
+        #[arg(long, conflicts_with = "folder")]
+        choose: bool,
         /// Only print the address.
         #[arg(long)]
         no_browser: bool,
@@ -60,7 +65,7 @@ enum Command {
         #[arg(long, default_value = ai::DEFAULT_MODEL)]
         model: String,
         /// The port that Ollama uses on this computer.
-        #[arg(long, default_value_t = 11434)]
+        #[arg(long, default_value_t = ai::PORT)]
         port: u16,
         /// Use this date as today (YYYY-MM-DD).
         #[arg(long)]
@@ -116,7 +121,10 @@ enum Command {
 fn main() -> Result<()> {
     // The only place that reads the clock.
     let now = |today: Option<Date>| today.unwrap_or_else(|| jiff::ZonedDateTime::now().date());
-    match Cli::parse().command {
+    let Some(command) = Cli::parse().command else {
+        return without_terminal();
+    };
+    match command {
         Command::Check { facts, today } => run_check(&facts, now(today)),
         Command::Add {
             title,
@@ -194,12 +202,14 @@ fn main() -> Result<()> {
         }
         Command::Open {
             folder,
+            choose,
             no_browser,
             model,
             port,
             today,
         } => {
             anyhow::ensure!(folder.is_dir(), "{} isn't a folder", folder.display());
+            let folder = (!choose).then_some(folder);
             // Asked for each page, because the program can run past midnight.
             let today = Box::new(move || now(today));
             web::serve(folder, today, model, port, |address| {
@@ -222,6 +232,26 @@ fn main() -> Result<()> {
             run_check(&facts, demo::TODAY)
         }
     }
+}
+
+/// Someone may have started the program with a double click. Then a new window
+/// shows what it prints, and closes when it ends.
+fn without_terminal() -> Result<()> {
+    let today = Box::new(|| jiff::ZonedDateTime::now().date());
+    let shown = |address: &str| {
+        println!("Your deadlines are in the browser: {address}\n");
+        println!("Keep this window open. Close it when you are done.");
+        println!("For other commands, run: lastsafeday --help");
+        if web::browse(address).is_err() {
+            println!("\nThe browser didn't open. Copy the address into it.");
+        }
+    };
+    let ended = web::serve(None, today, ai::DEFAULT_MODEL.into(), ai::PORT, shown);
+    if let Err(e) = &ended {
+        println!("It can't start: {e:#}\nPress Enter to close this window.");
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+    ended
 }
 
 fn load_facts(path: &Path) -> Result<FactsFile> {

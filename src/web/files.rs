@@ -80,7 +80,10 @@ pub async fn get_calendar(State(app): State<Arc<App>>) -> Response {
     )
 }
 
-pub async fn get_letter(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {
+pub async fn get_letter(
+    State(app): State<Arc<App>>,
+    Path(super::Key { key }): Path<super::Key>,
+) -> Response {
     let text = app.results().ok().and_then(|r| {
         let o = &r.outcomes[r.position(&key)?];
         Some(letters::letter(o, r.today)?.1)

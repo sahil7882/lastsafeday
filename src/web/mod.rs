@@ -7,6 +7,7 @@
 
 mod by_hand;
 mod calendar;
+mod choose;
 mod document;
 mod files;
 mod question;
@@ -29,8 +30,8 @@ use jiff::civil::Date;
 use question::Sent;
 use reading::Reading;
 use serde::Deserialize;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::SystemTime;
 use theme::{Chosen, Theme};
 
@@ -46,6 +47,18 @@ const THEME: &str = include_str!("theme.js");
 const POLICY: &str = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; \
 base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
+/// The name of a result in an address, see `Results::key`.
+#[derive(Deserialize)]
+struct Key {
+    key: String,
+}
+
+#[derive(Deserialize)]
+struct Photo {
+    key: String,
+    number: usize,
+}
+
 /// The month that the calendar should show, such as "2026-12".
 #[derive(Deserialize)]
 struct Wanted {
@@ -53,7 +66,8 @@ struct Wanted {
 }
 
 struct App {
-    folder: PathBuf,
+    open: RwLock<Opened>,
+    secret: String,
     /// What the browser has to send as the host, such as "127.0.0.1:50123".
     host: String,
     today: Box<dyn Fn() -> Date + Send + Sync>,
@@ -62,6 +76,15 @@ struct App {
     port: u16,
     reading: Reading,
     last: Mutex<Option<(Stamp, Arc<Results>)>>,
+}
+
+/// The folder that the page shows.
+struct Opened {
+    /// None until the user has chosen one.
+    folder: Option<PathBuf>,
+    /// Part of every address. It changes with the folder, so that a page of the
+    /// folder from before can't save something into this one.
+    number: usize,
 }
 
 /// Everything that one version of the files leads to.
@@ -77,9 +100,10 @@ struct Results {
 /// The day, and the size and time of every file that the results depend on.
 type Stamp = (Date, Vec<Option<(u64, SystemTime)>>);
 
-/// Shows the page until the program is stopped. `ready` gets its address.
+/// Shows the page until the program is stopped. `ready` gets its address. Without
+/// a folder, it starts with the one that was chosen last, or asks for one.
 pub fn serve(
-    folder: PathBuf,
+    folder: Option<PathBuf>,
     today: Box<dyn Fn() -> Date + Send + Sync>,
     model: String,
     port: u16,
@@ -94,9 +118,12 @@ pub fn serve(
             .context("can't open a port on this computer")?;
         let host = listener.local_addr()?.to_string();
         let secret = secret()?;
-        let address = format!("http://{host}/{secret}/");
         let app = Arc::new(App {
-            folder,
+            open: RwLock::new(Opened {
+                folder: folder.or_else(|| choose::recent().into_iter().next()),
+                number: 1,
+            }),
+            secret,
             host,
             today,
             model,
@@ -104,8 +131,8 @@ pub fn serve(
             reading: Reading::default(),
             last: Mutex::new(None),
         });
-        ready(&address);
-        axum::serve(listener, routes(&secret, app)).await?;
+        ready(&format!("http://{}{}", app.host, app.root()));
+        axum::serve(listener, routes(app)).await?;
         Ok(())
     })
 }
@@ -116,13 +143,14 @@ fn secret() -> Result<String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn routes(secret: &str, app: Arc<App>) -> Router {
+fn routes(app: Arc<App>) -> Router {
     let pages = Router::new()
         .route("/", get(home))
         .route("/result/{key}", get(result))
         .route("/result/{key}/answer", post(answer).get(back))
         .route("/result/{key}/remove", post(remove).get(back))
         .route("/photo/{key}/{number}", get(photo))
+        .route("/folder", get(choose::show).post(choose::choose))
         .route("/add", get(by_hand::show).post(by_hand::add))
         .route("/remove", post(by_hand::remove))
         .route("/files/calendar", get(files::get_calendar))
@@ -140,7 +168,7 @@ fn routes(secret: &str, app: Arc<App>) -> Router {
         .route("/grotesk.woff2", get(|| font(GROTESK)))
         .route("/script.js", get(|| asset("text/javascript", SCRIPT)));
     Router::new()
-        .nest(&format!("/{secret}/"), pages)
+        .nest(&format!("/{}/{{folder}}/", app.secret), pages)
         .fallback(|| async { not_found() })
         .layer(from_fn_with_state(Arc::clone(&app), guard))
         .with_state(app)
@@ -151,10 +179,12 @@ fn routes(secret: &str, app: Arc<App>) -> Router {
 /// only this page can change something.
 async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
     let own = is_own(&app.host, request.method(), request.headers());
-    let mut response = if own {
-        next.run(request).await
-    } else {
+    let mut response = if !own {
         not_found()
+    } else if let Some(other) = app.elsewhere(&request) {
+        other
+    } else {
+        next.run(request).await
     };
     let headers = response.headers_mut();
     for (name, value) in [
@@ -202,7 +232,7 @@ async fn home(State(app): State<Arc<App>>, look: Chosen, Query(wanted): Query<Wa
 async fn result(
     State(app): State<Arc<App>>,
     look: Chosen,
-    UrlPath(key): UrlPath<String>,
+    UrlPath(Key { key }): UrlPath<Key>,
 ) -> Response {
     let r = match app.results() {
         Ok(r) => r,
@@ -215,7 +245,7 @@ async fn result(
 }
 
 /// Loading the address of a form again only shows the result.
-async fn back(State(app): State<Arc<App>>, UrlPath(key): UrlPath<String>) -> Response {
+async fn back(State(app): State<Arc<App>>, UrlPath(Key { key }): UrlPath<Key>) -> Response {
     match app.results() {
         Ok(r) if r.position(&key).is_some() => Redirect::to(&format!("../{key}")).into_response(),
         _ => not_found(),
@@ -225,7 +255,7 @@ async fn back(State(app): State<Arc<App>>, UrlPath(key): UrlPath<String>) -> Res
 async fn answer(
     State(app): State<Arc<App>>,
     look: Chosen,
-    UrlPath(key): UrlPath<String>,
+    UrlPath(Key { key }): UrlPath<Key>,
     Form(sent): Form<Sent>,
 ) -> Response {
     app.change(look, &key, &sent, question::save)
@@ -234,7 +264,7 @@ async fn answer(
 async fn remove(
     State(app): State<Arc<App>>,
     look: Chosen,
-    UrlPath(key): UrlPath<String>,
+    UrlPath(Key { key }): UrlPath<Key>,
     Form(sent): Form<Sent>,
 ) -> Response {
     app.change(look, &key, &sent, question::remove)
@@ -287,7 +317,7 @@ async fn read_stop(State(app): State<Arc<App>>) -> Redirect {
 
 async fn photo(
     State(app): State<Arc<App>>,
-    UrlPath((key, number)): UrlPath<(String, usize)>,
+    UrlPath(Photo { key, number }): UrlPath<Photo>,
 ) -> Response {
     let photo = app
         .results()
@@ -310,9 +340,67 @@ fn not_found() -> Response {
 }
 
 impl App {
+    /// Only without a folder it's empty. Then `elsewhere` lets no page use it.
+    fn folder(&self) -> PathBuf {
+        let open = self.open.read().unwrap_or_else(PoisonError::into_inner);
+        open.folder.clone().unwrap_or_default()
+    }
+
+    fn has_folder(&self) -> bool {
+        let open = self.open.read().unwrap_or_else(PoisonError::into_inner);
+        open.folder.is_some()
+    }
+
+    /// The start of every address, such as "/0123.../1/".
+    fn root(&self) -> String {
+        let open = self.open.read().unwrap_or_else(PoisonError::into_inner);
+        format!("/{}/{}/", self.secret, open.number)
+    }
+
+    /// Shows another folder. Not while documents are read, because they belong to
+    /// this one.
+    fn switch(&self, folder: PathBuf) -> Result<()> {
+        self.reading.pause(|| {
+            let mut open = self.open.write().unwrap_or_else(PoisonError::into_inner);
+            open.folder = Some(folder);
+            open.number += 1;
+        })
+    }
+
+    /// Where a request has to go instead, if its page is of another folder or
+    /// needs one.
+    fn elsewhere(&self, request: &Request) -> Option<Response> {
+        const ALWAYS: [&str; 7] = [
+            "folder",
+            "theme",
+            "style.css",
+            "theme.js",
+            "popup.js",
+            "icon.svg",
+            "grotesk.woff2",
+        ];
+        let path = request.uri().path().strip_prefix('/')?;
+        let (number, rest) = path
+            .strip_prefix(&self.secret)?
+            .strip_prefix('/')?
+            .split_once('/')?;
+        let root = self.root();
+        if !root.ends_with(&format!("/{number}/")) {
+            let wrote = *request.method() == Method::POST;
+            let refused = "Another folder is open now, so nothing was saved. Load the page again.";
+            return Some(if wrote {
+                (StatusCode::CONFLICT, refused).into_response()
+            } else {
+                Redirect::to(&root).into_response()
+            });
+        }
+        let needs = !self.has_folder() && !ALWAYS.contains(&rest);
+        needs.then(|| Redirect::to(&format!("{root}folder")).into_response())
+    }
+
     /// The name of the folder, for the user.
     fn name(&self) -> String {
-        let folder = self.folder.canonicalize().ok();
+        let folder = self.folder().canonicalize().ok();
         let name = folder.as_ref().and_then(|f| f.file_name());
         name.map_or_else(String::new, |f| f.to_string_lossy().into_owned())
     }
@@ -367,23 +455,25 @@ impl App {
     fn results(&self) -> Result<Arc<Results>> {
         let today = (self.today)();
         let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        let folder = self.folder();
         if let Some((stamp, results)) = &*last
-            && *stamp == self.stamp(today, results.facts.as_ref())
+            && results.folder == folder
+            && *stamp == stamp_of(&folder, today, results.facts.as_ref())
         {
             return Ok(Arc::clone(results));
         }
-        let path = folder::facts_path(&self.folder);
+        let path = folder::facts_path(&folder);
         let facts = if path.exists() {
             Some(folder::load_facts(&path)?.0)
         } else {
             None
         };
         // Taken first, so a change while reading isn't missed.
-        let stamp = self.stamp(today, facts.as_ref());
-        let answers = answers::load(&self.folder)?;
-        let outcomes = folder::results(&self.folder, facts.as_ref(), &answers, today)?;
+        let stamp = stamp_of(&folder, today, facts.as_ref());
+        let answers = answers::load(&folder)?;
+        let outcomes = folder::results(&folder, facts.as_ref(), &answers, today)?;
         let results = Arc::new(Results {
-            folder: self.folder.clone(),
+            folder,
             today,
             facts,
             answers,
@@ -392,23 +482,23 @@ impl App {
         *last = Some((stamp, Arc::clone(&results)));
         Ok(results)
     }
+}
 
-    fn stamp(&self, today: Date, facts: Option<&FactsFile>) -> Stamp {
-        let own = [
-            "facts.json",
-            "lastsafeday/answers.json",
-            "lastsafeday/added.json",
-        ];
-        let documents = facts.into_iter().flat_map(|f| &f.documents);
-        let files = own
-            .into_iter()
-            .chain(documents.map(|d| d.file.as_str()))
-            .map(|name| {
-                let m = std::fs::metadata(self.folder.join(name)).ok()?;
-                Some((m.len(), m.modified().ok()?))
-            });
-        (today, files.collect())
-    }
+fn stamp_of(folder: &Path, today: Date, facts: Option<&FactsFile>) -> Stamp {
+    let own = [
+        "facts.json",
+        "lastsafeday/answers.json",
+        "lastsafeday/added.json",
+    ];
+    let documents = facts.into_iter().flat_map(|f| &f.documents);
+    let files = own
+        .into_iter()
+        .chain(documents.map(|d| d.file.as_str()))
+        .map(|name| {
+            let m = std::fs::metadata(folder.join(name)).ok()?;
+            Some((m.len(), m.modified().ok()?))
+        });
+    (today, files.collect())
 }
 
 impl Results {

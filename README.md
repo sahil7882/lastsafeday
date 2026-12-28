@@ -77,14 +77,15 @@ To read all of them again, add `--replace`. Save HEIC photos as JPEG first.
 
 ## See the results
 
-In the browser, with the newest version:
+In the browser, with the newest version. Start the program with a double click or without a command, and choose your folder
+in the page:
 
 ```bash
-lastsafeday open ~/Documents/contracts
+lastsafeday
 ```
 
 There you can see each date next to its document, answer questions, read documents with the model on your computer, add
-reminders, and download the calendar file and draft letters. Press Ctrl+C to stop.
+reminders, and download the calendar file and draft letters. Close the program's window to stop.
 
 Or open the files in `lastsafeday/`, in the folder with your documents:
 

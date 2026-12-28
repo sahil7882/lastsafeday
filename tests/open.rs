@@ -39,10 +39,20 @@ impl Open {
             let text = json!({ "documents": documents }).to_string();
             std::fs::write(folder.join("facts.json"), text).unwrap();
         }
+        let shown = folder.clone().into_os_string();
+        Self::start(folder, &[shown], port)
+    }
+
+    /// `folder` is also where it keeps the folders that were chosen before.
+    fn start(folder: PathBuf, more: &[std::ffi::OsString], port: u16) -> Self {
         let mut program = Command::new(env!("CARGO_BIN_EXE_lastsafeday"))
             .args(["open", "--no-browser", "--today", "2026-12-10"])
             .args(["--port", &port.to_string()])
-            .arg(&folder)
+            .args(more)
+            .env("LOCALAPPDATA", folder.join(".own"))
+            .env("XDG_DATA_HOME", folder.join(".own"))
+            .env("HOME", &folder)
+            .env("USERPROFILE", &folder)
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
@@ -174,9 +184,14 @@ fn a_result_is_shown_with_its_sentence_marked() {
     ] {
         assert!(page.contains(part), "{page}");
     }
+    assert!(
+        page.contains("alt=\"\" width=\"28\" height=\"28\">lastsafeday</a>"),
+        "{page}"
+    );
     let results = open.results();
     let (code, page) = open.get(&results[0]);
     assert_eq!(code, 200);
+    assert!(page.contains("<title>Gym, lastsafeday</title>"), "{page}");
     let marked = "Rules &#38; more\n<span id=\"q0\"></span><mark class=\"main\">The contract ends\non 31 May 2027</mark>. Pay on time.";
     assert!(page.contains(marked), "{page}");
     assert!(page.contains(&format!("{}#q0", results[0])), "{page}");
@@ -1054,4 +1069,154 @@ fn adding_a_date_never_wipes_the_report() {
     let (_, page) = open.answer("add", "title=Passport&date=2031-05-02");
     assert!(page.contains("Passport"), "{page}");
     assert!(report().contains("Gym"));
+}
+
+/// A folder with "bills" (one contract) and "empty" in it, and the page without a
+/// chosen folder.
+fn choose() -> Open {
+    let (files, facts) = contract();
+    let made = Open::new(&files, Some(facts));
+    let folder = made.folder.with_extension("home");
+    let bills = folder.join("bills & more");
+    std::fs::create_dir_all(&bills).unwrap();
+    std::fs::create_dir_all(folder.join("empty")).unwrap();
+    std::fs::create_dir_all(folder.join(".hidden")).unwrap();
+    for name in ["a.txt", "facts.json"] {
+        std::fs::copy(made.folder.join(name), bills.join(name)).unwrap();
+    }
+    Open::start(folder, &["--choose".into()], 9)
+}
+
+fn path_of(folder: &std::path::Path) -> String {
+    let encode = |b: u8| match b {
+        b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' => char::from(b).to_string(),
+        _ => format!("%{b:02X}"),
+    };
+    let path = folder.to_str().unwrap();
+    path.bytes().map(encode).collect()
+}
+
+impl Open {
+    /// Chooses a folder, and goes on at its address.
+    fn choose(&mut self, folder: &std::path::Path) -> (u16, String) {
+        let own = format!("http://{}", self.host);
+        let (code, reply) = self.post("folder", &format!("path={}", path_of(folder)), &own);
+        if code == 303 {
+            let to = reply.split("\r\nlocation: ").nth(1).unwrap();
+            self.root = to.split("\r\n").next().unwrap().into();
+        }
+        (code, reply)
+    }
+}
+
+#[test]
+fn a_folder_is_chosen_in_the_page() {
+    let mut open = choose();
+    let home = open.folder.clone();
+    // Without a folder, every page leads to the choice.
+    for path in ["", "read", "add", "files/calendar"] {
+        let (code, reply) = open.get(path);
+        assert!(code == 303 && reply.contains("/folder"), "{path}: {reply}");
+    }
+    assert_eq!(open.get("style.css").0, 200);
+    let page = open.get("folder").1;
+    assert!(
+        page.contains("bills &#38; more") && page.contains("empty"),
+        "{page}"
+    );
+    assert!(!page.contains(".hidden"), "{page}");
+    // Inside, it says how many documents there are.
+    let page = open
+        .get(&format!(
+            "folder?at={}",
+            path_of(&home.join("bills & more"))
+        ))
+        .1;
+    assert!(page.contains("1 document here"), "{page}");
+
+    assert_eq!(open.choose(&home.join("bills & more")).0, 303);
+    let page = open.get("").1;
+    assert!(
+        page.contains("Gym") && page.contains("bills &#38; more"),
+        "{page}"
+    );
+
+    // A folder that was never read leads to reading.
+    let old = open.root.clone();
+    assert_eq!(open.choose(&home.join("empty")).0, 303);
+    let page = open.get("").1;
+    assert!(
+        !page.contains("Gym") && page.contains("Read documents"),
+        "{page}"
+    );
+
+    // A page of the folder from before can't save into this one.
+    let now = std::mem::replace(&mut open.root, old);
+    let own = format!("http://{}", open.host);
+    let (code, _) = open.post("add", "title=Visa&date=2028-01-01", &own);
+    assert_eq!(code, 409);
+    let (code, reply) = open.get("");
+    assert!(code == 303 && reply.contains(&now), "{reply}");
+    open.root = now;
+    for folder in ["empty", "bills & more"] {
+        assert!(!home.join(folder).join("lastsafeday/added.json").exists());
+    }
+}
+
+#[test]
+fn the_chosen_folder_is_opened_the_next_time() {
+    let mut open = choose();
+    let home = open.folder.clone();
+    let bills = home.join("bills & more");
+    open.choose(&bills);
+    let again = |home: &PathBuf| Open::start(home.clone(), &["--choose".into()], 9);
+    let next = std::mem::ManuallyDrop::new(again(&home));
+    assert!(next.get("").1.contains("Gym"));
+    let mut next = std::mem::ManuallyDrop::into_inner(next);
+    next.program.kill().unwrap();
+    next.program.wait().unwrap();
+    // If it's gone, the user chooses again.
+    std::fs::rename(&bills, home.join("moved")).unwrap();
+    let next = again(&home);
+    assert_eq!(next.get("").0, 303);
+    let page = next.get("folder").1;
+    assert!(page.contains("moved") && !page.contains("bills"), "{page}");
+}
+
+#[test]
+fn a_folder_that_cannot_be_used_is_refused() {
+    let mut open = choose();
+    let home = open.folder.clone();
+    let own = format!("http://{}", open.host);
+    std::fs::write(home.join("file.txt"), "x").unwrap();
+    for (path, why) in [
+        (home.join("missing"), "isn&#39;t a folder"),
+        (home.join("file.txt"), "isn&#39;t a folder"),
+        (PathBuf::from("empty"), "whole path"),
+        (PathBuf::from(""), "whole path"),
+    ] {
+        let (code, page) = open.choose(&path);
+        assert!(code == 422 && page.contains(why), "{path:?}: {page}");
+    }
+    // Windows copies a path with quotation marks.
+    let quoted = format!("%22{}%22", path_of(&home.join("empty")));
+    assert_eq!(open.post("folder", &format!("path={quoted}"), &own).0, 303);
+    let (code, _) = open.post("folder", "path=x", "https://evil.example");
+    assert_eq!(code, 404);
+}
+
+#[test]
+fn the_folder_stays_while_documents_are_read() {
+    let (port, _) = ollama(vec![("SLOW", says("stop", &guarantee("slow")))]);
+    let slow = "SLOW. The guarantee ends on 31 May 2027.";
+    let mut open = Open::with_model(&[("a.txt", slow)], None, port);
+    let own = format!("http://{}", open.host);
+    let other = open.folder.join("other");
+    std::fs::create_dir(&other).unwrap();
+    open.post("read/start", "", &own);
+    let (code, page) = open.choose(&other);
+    assert!(code == 422 && page.contains("being read"), "{page}");
+    wait(&open);
+    assert!(open.folder.join("facts.json").exists());
+    assert_eq!(open.choose(&other).0, 303);
 }

@@ -7,7 +7,7 @@ mod form;
 mod ollama;
 
 pub use form::{Reading, parse};
-pub use ollama::{DEFAULT_MODEL, Ollama};
+pub use ollama::{DEFAULT_MODEL, Ollama, PORT};
 
 /// An AI that `scan` can use.
 pub trait Reader {

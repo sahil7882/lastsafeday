@@ -18,17 +18,26 @@ const TYPES: &[&str] = &[
 ];
 /// More than this is probably the wrong folder, such as the home folder.
 const MAX_FILES: usize = 100;
+/// Files of any kind, because looking at a whole disk takes minutes.
+const MAX_ENTRIES: usize = 20_000;
 
 /// Supported files in the folder and below, as paths relative to it. Hidden
 /// folders, links and our own results are left out.
 pub fn find(folder: &Path) -> Result<Vec<String>> {
     let mut found = Vec::new();
     let mut open = vec![folder.to_path_buf()];
+    let mut seen = 0;
     while let Some(dir) = open.pop() {
         let entries =
             std::fs::read_dir(&dir).with_context(|| format!("can't open {}", dir.display()))?;
         for entry in entries {
             let entry = entry?;
+            seen += 1;
+            ensure!(
+                seen <= MAX_ENTRIES,
+                "there are too many files in {}. Choose a smaller folder",
+                folder.display()
+            );
             let name = entry.file_name().to_string_lossy().into_owned();
             let kind = entry.file_type()?;
             if name.starts_with('.') || name == "lastsafeday" {
@@ -52,7 +61,7 @@ pub fn find(folder: &Path) -> Result<Vec<String>> {
     Ok(found)
 }
 
-fn supported(name: &str) -> bool {
+pub fn supported(name: &str) -> bool {
     Path::new(name)
         .extension()
         .is_some_and(|e| TYPES.contains(&e.to_string_lossy().to_lowercase().as_str()))

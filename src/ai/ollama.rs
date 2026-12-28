@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 pub const DEFAULT_MODEL: &str = "qwen3.5:4b";
+/// Where Ollama listens, unless the user changed it.
+pub const PORT: u16 = 11434;
 
 /// A small model on a slow computer can take minutes for a long contract.
 const TIMEOUT: Duration = Duration::from_secs(15 * 60);
