@@ -13,6 +13,7 @@ mod files;
 mod question;
 mod reading;
 mod theme;
+mod upload;
 mod view;
 
 use crate::answers::{self, Answer};
@@ -20,7 +21,7 @@ use crate::check::Outcome;
 use crate::facts::FactsFile;
 use crate::{folder, output};
 use anyhow::{Context, Result};
-use axum::extract::{Path as UrlPath, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{Html, IntoResponse, Redirect, Response};
@@ -42,6 +43,7 @@ const ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 3
 const GROTESK: &[u8] = include_bytes!("fonts/martian-grotesk.woff2");
 const SCRIPT: &str = include_str!("script.js");
 const READING: &str = include_str!("reading.js");
+const UPLOAD: &str = include_str!("upload.js");
 const POPUP: &str = include_str!("popup.js");
 const THEME: &str = include_str!("theme.js");
 const POLICY: &str = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; \
@@ -75,6 +77,8 @@ struct App {
     model: String,
     port: u16,
     reading: Reading,
+    /// What happened to the documents that were added last.
+    added: Mutex<Option<upload::Added>>,
     last: Mutex<Option<(Stamp, Arc<Results>)>>,
 }
 
@@ -129,6 +133,7 @@ pub fn serve(
             model,
             port,
             reading: Reading::default(),
+            added: Mutex::new(None),
             last: Mutex::new(None),
         });
         ready(&format!("http://{}{}", app.host, app.root()));
@@ -157,6 +162,12 @@ fn routes(app: Arc<App>) -> Router {
         .route("/files/calendar", get(files::get_calendar))
         .route("/files/letter/{key}", get(files::get_letter))
         .route("/read", get(read))
+        // Each file has its own limit, see `upload`.
+        .route(
+            "/upload",
+            post(upload::upload).layer(DefaultBodyLimit::disable()),
+        )
+        .route("/upload.js", get(|| asset("text/javascript", UPLOAD)))
         .route("/read/state", get(read_state))
         .route("/read/start", post(read_start))
         .route("/read/stop", post(read_stop))

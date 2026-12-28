@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="{{ top.root }}style.css">
 <script src="{{ top.root }}theme.js" defer></script>
 <script src="{{ top.root }}popup.js" defer></script>
+{% if !top.folder.is_empty() %}<script src="{{ top.root }}upload.js" defer></script>{% endif %}
 {% block script %}<script src="{{ top.root }}script.js" defer></script>{% endblock %}
 </head>
 <body class="{% block class %}{% endblock %}">

@@ -84,8 +84,8 @@ in the page:
 lastsafeday
 ```
 
-There you can see each date next to its document, answer questions, read documents with the model on your computer, add
-reminders, and download the calendar file and draft letters. Close the program's window to stop.
+There you can see each date next to its document, answer questions, add documents and read them with the model on your
+computer, add reminders, and download the calendar file and draft letters. Close the program's window to stop.
 
 Or open the files in `lastsafeday/`, in the folder with your documents:
 

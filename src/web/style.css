@@ -287,6 +287,20 @@ mark.main, mark.lit { background: var(--sun); }
 .message h1 { font-size: 24px; line-height: 32px; }
 .reading main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 16px; align-items: start; }
 .folder main { max-width: 800px; }
+.drop label { display: grid; justify-items: center; gap: 4px; padding: 28px 16px; border: 2px dashed var(--line); border-radius: 12px; text-align: center; transition: background-color 160ms var(--ease), border-color 160ms var(--ease); }
+.drop.live label { cursor: pointer; }
+.drop.live label:hover, .drop.live label:focus-within { border-color: var(--muted); background: var(--raised); }
+.drop svg { width: 28px; height: 28px; margin-bottom: 4px; fill: none; stroke: var(--muted); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.stack { display: grid; gap: 16px; min-width: 0; }
+.drop i { display: none; font-style: normal; }
+.drop.live i { display: inline; }
+.drop span { font-size: 14px; line-height: 20px; color: var(--second); }
+.drop input { max-width: 100%; margin-top: 12px; }
+.drop button { margin-top: 12px; }
+.drop.live input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.drop.live button { display: none; }
+.veil { position: fixed; inset: 0; z-index: 8; display: grid; place-items: center; padding: 24px; background: #08080ab3; color: #f4efe6; font-size: 22px; line-height: 32px; text-align: center; }
+.veil[hidden] { display: none; }
 .reading h2 { font-size: 18px; line-height: 28px; }
 .message main p, .reading main p, .reading main form { margin-top: 16px; }
 code { display: block; padding: 12px 16px; border-radius: 8px; background: var(--raised); font: 14px/22px ui-monospace, "Cascadia Mono", Consolas, monospace; }
