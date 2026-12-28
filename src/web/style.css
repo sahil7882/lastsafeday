@@ -61,8 +61,10 @@ p, li, h1, h2, h3, code, .text { overflow-wrap: anywhere; }
 .brand { font-size: 18px; font-weight: 500; }
 .brand a, .path a { text-decoration: none; }
 .where { margin: 0 12px 0 auto; font-size: 14px; color: var(--muted); }
+.where a { text-underline-offset: 4px; }
 .where span { margin-left: 16px; color: var(--second); }
 /* One button, for the mode that isn't on. */
+.brand + .theme { margin-left: auto; }
 .theme .button { width: 42px; padding: 8px 0; line-height: 0; text-align: center; }
 .theme svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .theme [value="light"], [data-theme="dark"] .theme [value="dark"] { display: none; }
@@ -283,6 +285,17 @@ progress::-moz-progress-bar { background: var(--sun); }
 .files .done, .files .now { color: var(--text); }
 .files span { flex: none; font-size: 14px; color: var(--muted); }
 .files .now span { color: var(--sun-text); }
+.folder h2 { margin-top: 32px; font-size: 18px; }
+.folder .files { margin-top: 12px; }
+.folder .files li { padding: 0; }
+.folder .files form { width: 100%; margin: 0 !important; }
+.folder .files a, .files .plain { display: block; width: 100%; padding: 12px 8px; border: 0; border-radius: 0; background: none; color: var(--text); text-align: left; text-decoration: none; white-space: normal; overflow-wrap: anywhere; }
+.folder .files a:hover, .files .plain:hover { background: var(--raised); }
+.files small { display: block; font-size: 13px; line-height: 20px; color: var(--muted); }
+.folder .files a { display: flex; gap: 10px; }
+.folder .files svg { flex: none; width: 20px; height: 20px; margin-top: 2px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.folder .place { margin-top: 4px; }
+.use span { margin-left: 12px; color: var(--second); }
 
 @media (max-width: 1179px) {
   :root { --edge: 24px; }

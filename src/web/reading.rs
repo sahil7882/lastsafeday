@@ -86,6 +86,19 @@ impl Reading {
         self.stop.store(true, Ordering::Relaxed);
     }
 
+    /// Does something that must not happen while documents are read.
+    pub fn pause(&self, work: impl FnOnce()) -> Result<()> {
+        let mut state = self.state();
+        ensure!(
+            !matches!(*state, State::Running { .. }),
+            "Documents are being read. Stop that first, or wait until it has ended."
+        );
+        // The last message was about something else.
+        *state = State::Idle;
+        work();
+        Ok(())
+    }
+
     pub fn progress(&self) -> Progress {
         let stopping = self.stop.load(Ordering::Relaxed);
         match &*self.state() {
@@ -129,7 +142,7 @@ pub fn start(app: &Arc<App>, everything: bool) {
     if matches!(*state, State::Running { .. }) {
         return;
     }
-    let plan = scan::plan(&app.folder, everything).and_then(|plan| {
+    let plan = scan::plan(&app.folder(), everything).and_then(|plan| {
         ensure!(
             !plan.files.is_empty(),
             "There are no documents in this folder."
@@ -182,16 +195,16 @@ fn read(app: &App, plan: &Plan) -> Result<bool> {
         }
         !app.reading.stop.load(Ordering::Relaxed)
     };
-    let Some(new) = scan::scan(&app.folder, plan, model, &progress) else {
+    let Some(new) = scan::scan(&app.folder(), plan, model, &progress) else {
         return Ok(false);
     };
-    let path = folder::facts_path(&app.folder);
+    let path = folder::facts_path(&app.folder());
     if path.exists() {
-        let own = app.folder.join("lastsafeday");
+        let own = app.folder().join("lastsafeday");
         std::fs::create_dir_all(&own)?;
         std::fs::copy(&path, own.join(BEFORE)).context("can't keep a copy of the old facts")?;
     }
-    new.save(&app.folder)?;
+    new.save(&app.folder())?;
     app.refresh()?;
     Ok(true)
 }
@@ -205,7 +218,7 @@ pub fn link(app: &App, facts: Option<&FactsFile>) -> String {
     let Some(facts) = facts else {
         return "Read documents".into();
     };
-    let Ok(plan) = scan::look(&app.folder) else {
+    let Ok(plan) = scan::look(&app.folder()) else {
         return "Read again".into();
     };
     let count = |s| plan.files.iter().filter(|f| f.state == s).count();
@@ -249,7 +262,7 @@ pub fn page(app: &App, look: Chosen) -> Result<String> {
         files: vec![],
         progress,
         finished,
-        replaces: folder::facts_path(&app.folder).exists(),
+        replaces: folder::facts_path(&app.folder()).exists(),
         known: false,
         moved: false,
         new: 0,
@@ -271,7 +284,7 @@ pub fn page(app: &App, look: Chosen) -> Result<String> {
         });
         page.files = files.collect();
     } else {
-        match scan::look(&app.folder) {
+        match scan::look(&app.folder()) {
             Ok(plan) => {
                 page.known = plan.known;
                 page.new = plan.to_read().count();

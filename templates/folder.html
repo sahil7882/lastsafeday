@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Choose a folder{% endblock %}
+{% block class %}reading folder{% endblock %}
+{% block script %}{% endblock %}
+{% block content %}
+<main id="main">
+<h1>Choose a folder</h1>
+<p>Open the folder with your contracts, warranties and IDs. Folders inside it are read, too.</p>
+{% if !problem.is_empty() %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
+{% if !recent.is_empty() %}
+<h2>Opened before</h2>
+<ul class="files">{% for f in recent %}
+<li><form method="post" action="folder"><input type="hidden" name="path" value="{{ f.path }}"><button class="plain">{{ f.name }} <small>{{ f.path }}</small></button></form></li>{% endfor %}
+</ul>
+{% endif %}
+<h2>{{ name }}</h2>
+<p class="place">{{ at }}</p>
+<form method="post" action="folder" class="use"><input type="hidden" name="path" value="{{ at }}"><button{% if documents > 0 %} class="primary"{% endif %}>Use this folder</button> <span>{% if documents == 0 %}No documents here{% else %}{{ documents }} document{% if documents != 1 %}s{% endif %} here{% endif %}</span></form>
+<ul class="files">
+{% if let Some(p) = above %}<li><a href="folder?at={{ p|urlencode_strict }}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4.5M5 9.5l5-5 5 5"/></svg>Go up one folder</a></li>{% endif %}
+{% for f in folders %}<li><a href="folder?at={{ f.path|urlencode_strict }}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.5v10h15v-8.5h-8l-1.5-1.5z"/></svg>{{ f.name }}</a></li>
+{% endfor %}
+</ul>
+<form method="post" action="folder" class="entry"><label>Or type its path <input type="text" name="path" value="{{ typed }}" autocomplete="off" spellcheck="false" required></label><button>Open</button></form>
+{% if back %}<p><a href="./">Back to your deadlines</a></p>{% endif %}
+</main>
+{% endblock %}

@@ -31,6 +31,8 @@ async function save(form, address) {
   button.disabled = true;
   try {
     const reply = await fetch(address, { method: "POST", body: new URLSearchParams(new FormData(form)) });
+    // Another folder was opened in the meantime.
+    if (reply.status === 409) return tell(form, await reply.text());
     const page = await parse(reply);
     if (reply.ok && reply.redirected) {
       const [name, day] = ["#title", ".until strong"].map((s) => page.querySelector(s).textContent);
