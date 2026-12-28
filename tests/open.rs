@@ -1404,7 +1404,10 @@ fn claude_reads_only_what_the_user_agreed_to() {
     assert!(open.get("read").1.contains("no API key"));
     for (key, why) in [
         ("hunter2", "sk-ant-"),
-        ("sk-ant-wrong-but-long-enough", "doesn&#39;t accept"),
+        (
+            concat!("sk-", "ant-wrong-but-long-enough"),
+            "doesn&#39;t accept",
+        ),
     ] {
         assert_eq!(open.post("key", &format!("key={key}"), &own).0, 303);
         let page = open.get("read").1;

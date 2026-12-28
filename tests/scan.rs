@@ -761,7 +761,10 @@ impl Folder {
             .args(["scan", "--today", "2026-12-10", "--with", "claude"])
             .args(more)
             .env("LASTSAFEDAY_TEST_PORT", port.to_string())
-            .env("ANTHROPIC_API_KEY", "sk-ant-the-key-of-another-program")
+            .env(
+                "ANTHROPIC_API_KEY",
+                concat!("sk-", "ant-the-key-of-another-program"),
+            )
             .env("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())

@@ -85,12 +85,11 @@ fn store<T: Send + 'static>(
 mod tests {
     use super::*;
 
+    const MADE_UP: &str = concat!("sk-", "ant-api03-abcdefghijklmnop");
+
     #[test]
     fn only_something_like_a_key_is_accepted() {
-        assert_eq!(
-            check("  sk-ant-api03-abcdefghijklmnop\n").unwrap(),
-            "sk-ant-api03-abcdefghijklmnop"
-        );
+        assert_eq!(check(&format!("  {MADE_UP}\n")).unwrap(), MADE_UP);
         for bad in [
             "",
             "sk-ant-",

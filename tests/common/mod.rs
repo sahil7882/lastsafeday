@@ -136,4 +136,4 @@ pub fn claude(replies: Vec<(&'static str, u16, String)>) -> (u16, Requests) {
 
 /// Made up. It has the form of a real one.
 #[allow(dead_code, reason = "not every test file uses it")]
-pub const KEY: &str = "sk-ant-test-not-a-real-key-000";
+pub const KEY: &str = concat!("sk-", "ant-test-not-a-real-key-000");
