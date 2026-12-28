@@ -60,6 +60,8 @@ p, li, h1, h2, h3, code, .text { overflow-wrap: anywhere; }
 .top { display: flex; align-items: center; gap: 8px 12px; padding: 16px 0; }
 .brand { font-size: 18px; font-weight: 500; }
 .brand a, .path a { text-decoration: none; }
+.brand a { display: flex; align-items: center; gap: 10px; }
+.brand img { border-radius: 7px; box-shadow: 0 0 0 1px var(--line); }
 .where { margin: 0 12px 0 auto; font-size: 14px; color: var(--muted); }
 .where a { text-underline-offset: 4px; }
 .where span { margin-left: 16px; color: var(--second); }

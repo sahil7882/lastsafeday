@@ -184,9 +184,14 @@ fn a_result_is_shown_with_its_sentence_marked() {
     ] {
         assert!(page.contains(part), "{page}");
     }
+    assert!(
+        page.contains("alt=\"\" width=\"28\" height=\"28\">lastsafeday</a>"),
+        "{page}"
+    );
     let results = open.results();
     let (code, page) = open.get(&results[0]);
     assert_eq!(code, 200);
+    assert!(page.contains("<title>Gym, lastsafeday</title>"), "{page}");
     let marked = "Rules &#38; more\n<span id=\"q0\"></span><mark class=\"main\">The contract ends\non 31 May 2027</mark>. Pay on time.";
     assert!(page.contains(marked), "{page}");
     assert!(page.contains(&format!("{}#q0", results[0])), "{page}");

@@ -4,7 +4,7 @@
 <form method="post" action="read/start"><input type="hidden" name="all" value="1"><p>Useful after you changed the model. It replaces all results, but your answers and reminders stay. A copy of the old facts is kept.</p><button>Read all documents</button></form>
 </details>
 {% endmacro %}
-{% block title %}Read documents{% endblock %}
+{% block title %}Read documents, lastsafeday{% endblock %}
 {% block class %}reading{% endblock %}
 {% block script %}{% if progress.is_some() %}<noscript><meta http-equiv="refresh" content="3"></noscript>
 {% endif %}<script src="reading.js" defer></script>{% endblock %}

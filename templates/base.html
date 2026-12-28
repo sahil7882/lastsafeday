@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Your deadlines{% endblock %}</title>
+<title>{% block title %}lastsafeday{% endblock %}</title>
 <link rel="icon" href="{{ top.root }}icon.svg">
 <link rel="preload" href="{{ top.root }}grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{ top.root }}style.css">
@@ -14,7 +14,7 @@
 <body class="{% block class %}{% endblock %}">
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
-<p class="brand"><a href="{% if top.root.is_empty() %}./{% else %}{{ top.root }}{% endif %}">Your deadlines</a></p>
+<p class="brand"><a href="{% if top.root.is_empty() %}./{% else %}{{ top.root }}{% endif %}"><img src="{{ top.root }}icon.svg" alt="" width="28" height="28">lastsafeday</a></p>
 {% if !top.today.is_empty() %}
 <p class="where"><a href="{{ top.root }}folder" title="Choose another folder">{{ top.folder }}</a><span>Today is {{ top.today }}</span></p>
 {% endif %}
