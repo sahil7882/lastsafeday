@@ -3,14 +3,16 @@
 
 use anyhow::Result;
 
-mod claude;
 mod form;
 pub mod key;
 mod ollama;
+mod online;
+mod service;
 
-pub use claude::{Claude, MODELS as CLAUDE_MODELS};
 pub use form::{Reading, parse};
 pub use ollama::{DEFAULT_MODEL, Ollama, PORT};
+pub use online::Online;
+pub use service::Service;
 
 /// An AI that `scan` can use.
 pub trait Reader {

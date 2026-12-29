@@ -68,10 +68,11 @@ pub fn says(reason: &str, content: &str) -> Value {
     })
 }
 
-/// Stands in for Anthropic. Takes only `KEY`, and answers a message with the first
-/// reply whose key is in it: a status, and the text or the kind of error.
+/// Stands in for Anthropic and OpenAI. Takes only `KEY` and `OPENAI_KEY`, and answers a
+/// message with the first reply whose key is in it: a status, and the text or the kind
+/// of error.
 #[allow(dead_code, reason = "not every test file uses it")]
-pub fn claude(replies: Vec<(&'static str, u16, String)>) -> (u16, Requests) {
+pub fn online(replies: Vec<(&'static str, u16, String)>) -> (u16, Requests) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let requests = Requests::default();
@@ -91,18 +92,28 @@ pub fn claude(replies: Vec<(&'static str, u16, String)>) -> (u16, Requests) {
             let length = length.map_or(0, |l| l.lines().next().unwrap().trim().parse().unwrap());
             let mut body = vec![0; length];
             reader.read_exact(&mut body).unwrap();
-            let error = |kind: &str| json!({"type": "error", "error": {"type": kind, "message": format!("{kind} {KEY}")}});
-            let (status, reply) = if !lower.contains(&format!("x-api-key: {KEY}")) {
+            let error = |kind: &str| {
+                let message = format!("{kind} {KEY} {OPENAI_KEY}");
+                json!({"type": "error", "error": {"type": kind, "code": kind, "message": message}})
+            };
+            let claude = lower.contains(&format!("x-api-key: {KEY}"));
+            let openai = lower.contains(&format!("authorization: bearer {OPENAI_KEY}"));
+            let (status, reply) = if !claude && !openai {
                 (401, error("authentication_error"))
             } else if head.starts_with("GET /v1/models") {
                 (
                     200,
-                    json!({"data": [], "has_more": false, "first_id": null, "last_id": null}),
+                    json!({"object": "list", "data": [], "has_more": false, "first_id": null, "last_id": null}),
                 )
             } else {
-                assert!(head.starts_with("POST /v1/messages "), "{head}");
+                let (path, field) = if claude {
+                    ("POST /v1/messages ", "messages")
+                } else {
+                    ("POST /v1/responses ", "input")
+                };
+                assert!(head.starts_with(path), "{head}");
                 let sent: Value = serde_json::from_slice(&body).unwrap();
-                let messages = sent["messages"].to_string();
+                let messages = sent[field].to_string();
                 log.lock().unwrap().push(sent);
                 let found = replies.iter().find(|(key, ..)| messages.contains(key));
                 let (_, status, text) = found.unwrap();
@@ -111,7 +122,10 @@ pub fn claude(replies: Vec<(&'static str, u16, String)>) -> (u16, Requests) {
                 } else {
                     "end_turn"
                 };
-                let reply = json!({
+                let reply = if openai {
+                    gpt_says(text)
+                } else {
+                    json!({
                     "id": "msg_1", "type": "message", "role": "assistant", "model": "claude",
                     "content": [
                         {"type": "thinking", "thinking": "", "signature": "x"},
@@ -119,7 +133,8 @@ pub fn claude(replies: Vec<(&'static str, u16, String)>) -> (u16, Requests) {
                     ],
                     "stop_reason": stop, "stop_sequence": null,
                     "usage": {"input_tokens": 1, "output_tokens": 1}
-                });
+                    })
+                };
                 (*status, if *status == 200 { reply } else { error(text) })
             };
             let reply = reply.to_string();
@@ -133,6 +148,25 @@ pub fn claude(replies: Vec<(&'static str, u16, String)>) -> (u16, Requests) {
     });
     (port, requests)
 }
+
+fn gpt_says(text: &str) -> Value {
+    let part = match text {
+        "refusal" => json!({"type": "refusal", "refusal": "I can't help with that."}),
+        _ => json!({"type": "output_text", "text": text, "annotations": []}),
+    };
+    json!({
+        "id": "resp_1", "object": "response", "created_at": 1, "status": "completed",
+        "error": null, "incomplete_details": null, "instructions": null, "model": "gpt",
+        "output": [
+            {"type": "reasoning", "id": "rs_1", "summary": []},
+            {"type": "message", "id": "msg_1", "role": "assistant", "status": "completed", "content": [part]}
+        ],
+        "tools": [], "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}
+    })
+}
+
+#[allow(dead_code, reason = "not every test file uses it")]
+pub const OPENAI_KEY: &str = concat!("sk-", "proj-test-not-a-real-key-000");
 
 /// Made up. It has the form of a real one.
 #[allow(dead_code, reason = "not every test file uses it")]

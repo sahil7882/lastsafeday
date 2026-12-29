@@ -291,12 +291,19 @@ mark.main, mark.lit { background: var(--sun); }
 .drop.live label { cursor: pointer; }
 .drop.live label:hover, .drop.live label:focus-within { border-color: var(--muted); background: var(--raised); }
 .drop svg { width: 28px; height: 28px; margin-bottom: 4px; fill: none; stroke: var(--muted); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-.claude form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
-.claude button { white-space: normal; text-align: left; }
-.claude label { flex: 1 1 200px; min-width: 0; font-size: 14px; line-height: 20px; color: var(--second); }
-.claude :is(input, select) { display: block; width: 100%; min-height: 40px; margin-top: 4px; padding: 8px 12px; border: 1px solid var(--muted); border-radius: 8px; background: var(--card); color: var(--text); }
-.claude .plain { min-height: 0; padding: 0; border: 0; background: none; font-size: 14px; color: var(--second); text-decoration: underline; text-underline-offset: 4px; }
-.claude .plain:hover { background: none; color: var(--text); }
+.online form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.online button { white-space: normal; text-align: left; }
+.online label { flex: 1 1 200px; min-width: 0; font-size: 14px; line-height: 20px; color: var(--second); }
+.online :is(input, select) { display: block; width: 100%; min-height: 40px; margin-top: 4px; padding: 8px 12px; border: 1px solid var(--muted); border-radius: 8px; background: var(--card); color: var(--text); }
+.online .plain { min-height: 0; padding: 0; border: 0; background: none; font-size: 14px; color: var(--second); text-decoration: underline; text-underline-offset: 4px; }
+.online .plain:hover { background: none; color: var(--text); }
+.online details { border-top: 1px solid var(--line); padding: 4px 0; }
+.online details:first-of-type { margin-top: 16px; }
+.online details:last-child { padding-bottom: 0; }
+.online summary { min-height: 40px; padding: 8px 0; cursor: pointer; font-weight: 500; }
+.online summary span { font-weight: 400; font-size: 14px; color: var(--second); }
+.online summary .set { float: right; }
+.online details form { margin: 4px 0 12px; }
 .stack { display: grid; gap: 16px; min-width: 0; }
 .drop i { display: none; font-style: normal; }
 .drop.live i { display: inline; }

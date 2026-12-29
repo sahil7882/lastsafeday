@@ -73,11 +73,15 @@ ollama pull qwen3.5:4b
 lastsafeday scan ~/Documents/contracts
 ```
 
-### With Claude and an API key
+### With Claude or OpenAI and an API key
 
-Needs the newest version. **The documents are sent to Anthropic,** and your key pays for it. Get a key at
-[platform.claude.com](https://platform.claude.com), and paste it in the page under Documents. Or, in the terminal, put it
-into the variable `LASTSAFEDAY_ANTHROPIC_KEY` and run:
+Needs the newest version. **The documents are sent to the service you choose,** and your key pays for it. Paste the key in
+the page under Documents. Or, in the terminal, put it into the variable and add `--with`:
+
+| Service | Get a key at | Variable | Option |
+|---|---|---|---|
+| Claude | [platform.claude.com](https://platform.claude.com) | `LASTSAFEDAY_ANTHROPIC_KEY` | `--with claude` |
+| OpenAI | [platform.openai.com](https://platform.openai.com) | `LASTSAFEDAY_OPENAI_KEY` | `--with openai` |
 
 ```bash
 lastsafeday scan ~/Documents/contracts --with claude
@@ -96,8 +100,8 @@ in the page:
 lastsafeday
 ```
 
-There you can see each date next to its document, answer questions, add documents and read them with the model on your
-computer, add reminders, and download the calendar file and draft letters. Close the program's window to stop.
+There you can see each date next to its document, answer questions, add documents and read them,
+add reminders, and download the calendar file and draft letters. Close the program's window to stop.
 
 Or open the files in `lastsafeday/`, in the folder with your documents:
 

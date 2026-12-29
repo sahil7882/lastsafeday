@@ -25,25 +25,38 @@ enum Reader {
     Local,
     /// Claude, on Anthropic's servers.
     Claude,
+    /// GPT, on OpenAI's servers.
+    #[value(name = "openai")]
+    OpenAi,
+}
+
+impl Reader {
+    fn service(self) -> Option<ai::Service> {
+        match self {
+            Self::Local => None,
+            Self::Claude => Some(ai::Service::Claude),
+            Self::OpenAi => Some(ai::Service::OpenAi),
+        }
+    }
 }
 
 #[derive(Subcommand)]
 enum Command {
-    /// Read the documents in a folder with an AI model, on this computer or with Claude.
+    /// Read the documents in a folder with an AI model, on this computer or online.
     ///
     /// On this computer, it needs Ollama (https://ollama.com), and documents aren't sent
     /// anywhere. The next time, only new and changed documents are read.
     Scan {
         #[arg(default_value = ".")]
         folder: PathBuf,
-        /// Who reads the documents. Claude reads better, but the documents are sent to
-        /// Anthropic, and your API key pays for it.
+        /// Who reads the documents. An online service reads better, but the documents are
+        /// sent there, and your API key pays for it.
         #[arg(long, value_enum, default_value_t = Reader::Local)]
         with: Reader,
-        /// Send the documents to Claude without asking first.
+        /// Send the documents to the online service without asking first.
         #[arg(long)]
         yes: bool,
-        /// A model that you installed with "ollama pull", or a model of Claude.
+        /// A model that you installed with "ollama pull", or a model of the online service.
         #[arg(long)]
         model: Option<String>,
         /// Read all documents again, and replace facts.json.
@@ -190,15 +203,15 @@ fn main() -> Result<()> {
             let reader: Option<Box<dyn ai::Reader>> = if new == 0 {
                 println!("Nothing new to read.");
                 None
-            } else if with == Reader::Claude {
-                let model = model.unwrap_or_else(|| ai::CLAUDE_MODELS[0].0.into());
+            } else if let Some(service) = with.service() {
+                let model = model.unwrap_or_else(|| service.default_model().into());
                 // A wrong key shows up before the question.
-                let claude = ai::Claude::connect(&model)?;
+                let online = ai::Online::connect(service, &model)?;
                 anyhow::ensure!(
-                    yes || agrees(&plan, &model)?,
+                    yes || agrees(&plan, service, &model)?,
                     "Nothing was sent. Use --yes if nobody can answer the question"
                 );
-                Some(Box::new(claude))
+                Some(Box::new(online))
             } else {
                 let model = model.as_deref().unwrap_or(ai::DEFAULT_MODEL);
                 Some(Box::new(ai::Ollama::connect(port, model)?))
@@ -282,8 +295,11 @@ fn without_terminal() -> Result<()> {
 }
 
 /// Asks before documents leave this computer.
-fn agrees(plan: &scan::Plan, model: &str) -> Result<bool> {
-    println!("These documents are sent to Anthropic, with everything in them, also ID numbers:");
+fn agrees(plan: &scan::Plan, service: ai::Service, model: &str) -> Result<bool> {
+    println!(
+        "These documents are sent to {}, with everything in them, also ID numbers:",
+        service.company()
+    );
     for f in plan.to_read() {
         println!("  {}", output::plain(&f.name));
     }

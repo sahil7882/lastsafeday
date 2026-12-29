@@ -5,6 +5,7 @@ use super::App;
 use super::theme::Chosen;
 use super::upload::Added;
 use super::view::{self, Top};
+use crate::ai::Service;
 use crate::facts::FactsFile;
 use crate::scan::{Plan, State as FileState};
 use crate::{ai, folder, scan};
@@ -69,14 +70,51 @@ struct Page {
     /// Why it isn't running, or can't.
     note: String,
     added: Added,
-    /// How many documents Claude would get: the new ones, or all if none is new.
+    /// How many documents a service would get: the new ones, or all if none is new.
     count: usize,
-    /// There is an API key for Claude.
+    services: Vec<Online>,
+}
+
+/// An online service that can read the documents.
+struct Online {
+    service: Service,
+    /// There is an API key for it.
     key: bool,
     /// It is in the environment, so the page can't remove it.
     fixed_key: bool,
-    key_problem: String,
-    models: [(&'static str, &'static str); 3],
+    problem: String,
+    /// Shown without a click.
+    open: bool,
+}
+
+/// The services, with the first one open that the user has to look at or can use.
+fn services(app: &App) -> Vec<Online> {
+    let problem = app
+        .key_problem
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    let mut all: Vec<Online> = Service::ALL
+        .into_iter()
+        .map(|service| Online {
+            service,
+            key: ai::key::get(service).is_some(),
+            fixed_key: ai::key::from_environment(service).is_some(),
+            problem: match &problem {
+                Some((s, why)) if *s == service => why.clone(),
+                _ => String::new(),
+            },
+            open: false,
+        })
+        .collect();
+    let first = all
+        .iter()
+        .position(|s| !s.problem.is_empty())
+        .or_else(|| all.iter().position(|s| s.key));
+    if let Some(first) = first {
+        all[first].open = true;
+    }
+    all
 }
 
 struct File {
@@ -150,8 +188,8 @@ fn time_left(seconds: u64, done: usize, all: usize) -> String {
 pub struct Start {
     /// Set if unchanged documents should be read, too.
     all: Option<String>,
-    /// A model of Claude, if the documents may be sent to Anthropic.
-    claude: Option<String>,
+    /// A model of an online service, if the documents may be sent there.
+    model: Option<String>,
     /// How many documents the page said it would send.
     count: Option<usize>,
 }
@@ -169,9 +207,9 @@ pub fn start(app: &Arc<App>, wish: Start) {
             !plan.files.is_empty(),
             "There are no documents in this folder."
         );
-        if let Some(model) = &wish.claude {
+        if let Some(model) = &wish.model {
             ensure!(
-                ai::CLAUDE_MODELS.iter().any(|(id, _)| id == model),
+                Service::of_model(model).is_some(),
                 "Choose one of the models."
             );
             // The user has agreed to send these documents, and no other ones.
@@ -203,7 +241,7 @@ pub fn start(app: &Arc<App>, wish: Start) {
     let app = Arc::clone(app);
     std::thread::spawn(move || {
         // A crash must not leave the page waiting forever.
-        let work = std::panic::AssertUnwindSafe(|| read(&app, &plan, wish.claude));
+        let work = std::panic::AssertUnwindSafe(|| read(&app, &plan, wish.model));
         let end = match std::panic::catch_unwind(work) {
             Ok(Ok(true)) => State::Done,
             Ok(Ok(false)) => State::Stopped,
@@ -215,10 +253,13 @@ pub fn start(app: &Arc<App>, wish: Start) {
 }
 
 /// Returns false if it was stopped. Then nothing has changed.
-fn read(app: &App, plan: &Plan, claude: Option<String>) -> Result<bool> {
-    let reader: Option<Box<dyn ai::Reader>> = match claude {
+fn read(app: &App, plan: &Plan, online: Option<String>) -> Result<bool> {
+    let reader: Option<Box<dyn ai::Reader>> = match online {
         _ if plan.to_read().next().is_none() => None,
-        Some(model) => Some(Box::new(ai::Claude::connect(&model)?)),
+        Some(model) => {
+            let service = Service::of_model(&model).context("Choose one of the models.")?;
+            Some(Box::new(ai::Online::connect(service, &model)?))
+        }
         None => Some(Box::new(ai::Ollama::connect(app.port, &app.model)?)),
     };
     let progress = |n: usize, _: &str| {
@@ -302,15 +343,7 @@ pub fn page(app: &App, look: Chosen) -> Result<String> {
             .take()
             .unwrap_or_default(),
         count: 0,
-        key: ai::key::get().is_some(),
-        fixed_key: ai::key::from_environment().is_some(),
-        key_problem: std::mem::take(
-            &mut *app
-                .key_problem
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        ),
-        models: ai::CLAUDE_MODELS,
+        services: services(app),
     };
     if let Some(files) = running {
         let files = files.into_iter().enumerate().map(|(i, name)| File {

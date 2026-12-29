@@ -41,23 +41,27 @@
 {% endif %}
 </section>
 {% if progress.is_none() && !files.is_empty() %}
-<section class="card claude" id="claude">
-<h2>Read with Claude instead</h2>
-{% if !key_problem.is_empty() %}<p class="problem" role="alert">{{ key_problem }}</p>{% endif %}
-{% if key %}
-<p>Claude reads better than a small model. But <b>the documents are sent to Anthropic</b>, with everything in them, also ID numbers. Your API key pays for it: with Sonnet, roughly 2 to 4 cents for each document.</p>
+<section class="card online" id="online">
+<h2>Read online instead</h2>
+<p>These services read better than a small model. But <b>the documents are sent to the one you choose</b>, with everything in them, also ID numbers. You need an API key, which you pay for.</p>
+{% for s in services %}
+<details name="service"{% if s.open %} open{% endif %}><summary>{{ s.service.name() }}{% if s.service.name() != s.service.company() %} <span>from {{ s.service.company() }}</span>{% endif %}{% if s.key %} <span class="set">ready to use</span>{% endif %}</summary>
+{% if !s.problem.is_empty() %}<p class="problem" role="alert">{{ s.problem }}</p>{% endif %}
+{% if s.key %}
 <form method="post" action="read/start">
 {% if known && new == 0 %}<input type="hidden" name="all" value="1">{% endif %}
 <input type="hidden" name="count" value="{{ count }}">
-<label>Model <select name="claude">{% for (id, name) in models %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select></label>
-<button>Send {{ count }} document{% if count != 1 %}s{% endif %} to Claude</button>
+<label>Model <select name="model">{% for (id, name) in s.service.models() %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select></label>
+<button>Send {{ count }} document{% if count != 1 %}s{% endif %} to {{ s.service.company() }}</button>
 </form>
-{% if fixed_key %}<p class="place">The API key comes from the environment.</p>{% else %}<form method="post" action="key/remove"><button class="plain">Remove the API key from this computer</button></form>{% endif %}
+<p class="place">With {{ s.service.models()[0].1 }}, one document costs roughly {{ s.service.cost() }}.</p>
+{% if s.fixed_key %}<p class="place">The API key comes from the environment.</p>{% else %}<form method="post" action="key/remove"><input type="hidden" name="service" value="{{ s.service.id() }}"><button class="plain">Remove the API key from this computer</button></form>{% endif %}
 {% else %}
-<p>Claude reads better than a small model. But the documents are sent to Anthropic, and you need an API key, which you pay for. You can get one at platform.claude.com. A subscription to Claude is not an API key.</p>
-<form method="post" action="key"><label>API key <input type="password" name="key" placeholder="sk-ant-" autocomplete="off" spellcheck="false" required></label><button>Save the key</button></form>
-<p class="place">It is kept in the password store of your system. No document is sent before you say so.</p>
+<form method="post" action="key"><input type="hidden" name="service" value="{{ s.service.id() }}"><label>API key <input type="password" name="key" placeholder="{{ s.service.key_start() }}" autocomplete="off" spellcheck="false" required></label><button>Save the key</button></form>
+<p class="place">Get one at {{ s.service.site() }}. A subscription to {{ s.service.subscription() }} is not an API key. The key is kept in the password store of your system. No document is sent before you say so.</p>
 {% endif %}
+</details>
+{% endfor %}
 </section>
 {% endif %}
 </div>
