@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{KEY, OPENAI_KEY, ollama, online, says};
+use common::{GEMINI_KEY, KEY, OPENAI_KEY, ollama, online, says};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Command;
@@ -780,14 +780,17 @@ impl Folder {
             .env("OPENAI_API_KEY", OPENAI_KEY)
             .env("OPENAI_BASE_URL", "http://127.0.0.1:9")
             .env_remove("LASTSAFEDAY_ANTHROPIC_KEY")
+            .env("GEMINI_API_KEY", GEMINI_KEY)
             .env_remove("LASTSAFEDAY_OPENAI_KEY")
+            .env_remove("LASTSAFEDAY_GEMINI_KEY")
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
         if let Some(key) = key {
             let variable = match with {
                 "claude" => "LASTSAFEDAY_ANTHROPIC_KEY",
-                _ => "LASTSAFEDAY_OPENAI_KEY",
+                "openai" => "LASTSAFEDAY_OPENAI_KEY",
+                _ => "LASTSAFEDAY_GEMINI_KEY",
             };
             program.env(variable, key);
         }
@@ -1000,4 +1003,73 @@ fn what_openai_refuses_is_a_question() {
     let sent = requests.lock().unwrap();
     assert_eq!(sent.len(), 3);
     assert!(sent[2].to_string().contains("data:image/png;base64,"));
+}
+
+#[test]
+fn gemini_reads_documents_after_the_user_agrees() {
+    let f = Folder::new("gemini");
+    f.file("gym.txt", GYM);
+    let (port, requests) = online(vec![("GYM", 200, gym_form().to_string())]);
+    let (ok, text) = f.online("gemini", port, Some(GEMINI_KEY), "no", &[]);
+    assert!(!ok && text.contains("sent to Google"), "{text}");
+    assert!(
+        text.contains("free quota") && text.contains("people there may read them"),
+        "{text}"
+    );
+    assert!(requests.lock().unwrap().is_empty());
+    // The keys of other programs are never used.
+    let (ok, text) = f.online("gemini", port, None, "yes", &[]);
+    assert!(!ok && text.contains("no API key for Gemini"), "{text}");
+
+    let (ok, text) = f.online("gemini", port, Some(GEMINI_KEY), "yes", &[]);
+    assert!(ok && text.contains("cancel by 30 Dec 2026"), "{text}");
+    let sent = requests.lock().unwrap().remove(0);
+    let config = &sent["generationConfig"];
+    assert_eq!(config["thinkingConfig"]["thinkingLevel"], "medium");
+    assert_eq!(config["responseMimeType"], "application/json");
+    assert!(config.get("temperature").is_none());
+    let schema = config["responseJsonSchema"].to_string();
+    for no in ["\"format\"", "\"const\"", "\"pattern\"", "maxItems", "$ref"] {
+        assert!(!schema.contains(no), "{no}: {schema}");
+    }
+    assert!(schema.contains("[\"end_date\"]"), "{schema}");
+    assert!(sent["contents"].to_string().contains("60 days' notice"));
+}
+
+#[test]
+fn a_problem_with_gemini_changes_nothing() {
+    let f = Folder::new("gemini-stop");
+    f.file("b.txt", "SECOND");
+    let (ok, text) = f.online("gemini", online(vec![]).0, Some("wrong"), "yes", &[]);
+    assert!(!ok && text.contains("Google doesn't accept"), "{text}");
+    for (status, kind, why, tries) in [
+        (400, "User location is not supported", "where you are", 1),
+        (402, "PAYMENT_REQUIRED", "payment", 1),
+        (429, "RESOURCE_EXHAUSTED", "limit for this key", 4),
+        (503, "UNAVAILABLE", "isn't available", 4),
+    ] {
+        let (port, requests) = online(vec![("SECOND", status, kind.into())]);
+        let (ok, text) = f.online("gemini", port, Some(GEMINI_KEY), "yes", &[]);
+        assert!(!ok && text.contains(why), "{kind}: {text}");
+        assert_eq!(requests.lock().unwrap().len(), tries, "{kind}");
+        assert!(!f.0.join("facts.json").exists());
+    }
+}
+
+#[test]
+fn what_gemini_refuses_is_a_question() {
+    let f = Folder::new("gemini-refusal");
+    f.file("a.txt", GYM).file("b.txt", "SECOND");
+    std::fs::write(f.0.join("c.png"), b"\x89PNG\r\n\x1a\nx").unwrap();
+    let (port, requests) = online(vec![
+        ("Copy all the text", 200, "refusal".into()),
+        ("SECOND", 200, "refusal".into()),
+        ("GYM", 200, gym_form().to_string()),
+    ]);
+    let (ok, text) = f.online("gemini", port, Some(GEMINI_KEY), "yes", &[]);
+    assert!(ok && text.contains("cancel by 30 Dec 2026"), "{text}");
+    let unread = text.matches("This document wasn't read").count();
+    assert_eq!(unread, 2, "{text}");
+    let sent = requests.lock().unwrap();
+    assert!(sent[2].to_string().contains("image/png"));
 }

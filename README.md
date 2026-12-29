@@ -73,7 +73,7 @@ ollama pull qwen3.5:4b
 lastsafeday scan ~/Documents/contracts
 ```
 
-### With Claude or OpenAI and an API key
+### With Claude, OpenAI or Gemini and an API key
 
 Needs the newest version. **The documents are sent to the service you choose,** and your key pays for it. Paste the key in
 the page under Documents. Or, in the terminal, put it into the variable and add `--with`:
@@ -82,6 +82,10 @@ the page under Documents. Or, in the terminal, put it into the variable and add 
 |---|---|---|---|
 | Claude | [platform.claude.com](https://platform.claude.com) | `LASTSAFEDAY_ANTHROPIC_KEY` | `--with claude` |
 | OpenAI | [platform.openai.com](https://platform.openai.com) | `LASTSAFEDAY_OPENAI_KEY` | `--with openai` |
+| Gemini | [aistudio.google.com](https://aistudio.google.com) | `LASTSAFEDAY_GEMINI_KEY` | `--with gemini` |
+
+For Gemini, turn on billing for your key first. With the free quota, Google may use your documents to improve its products,
+and people there may read them.
 
 ```bash
 lastsafeday scan ~/Documents/contracts --with claude

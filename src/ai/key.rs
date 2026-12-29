@@ -53,8 +53,13 @@ pub fn check(service: Service, typed: &str) -> Result<&str> {
     let whole = key.len() > 20 && key.chars().all(|c| c.is_ascii_graphic());
     ensure!(
         key.starts_with(start) && whole,
-        "This isn't an API key from {}. It starts with {start}",
-        service.company()
+        "This isn't an API key from {}{}",
+        service.company(),
+        if start.is_empty() {
+            String::new()
+        } else {
+            format!(". It starts with {start}")
+        }
     );
     Ok(key)
 }
@@ -110,7 +115,7 @@ mod tests {
 
     #[test]
     fn only_something_like_a_key_is_accepted() {
-        use Service::{Claude, OpenAi};
+        use Service::{Claude, Gemini, OpenAi};
         assert_eq!(check(Claude, &format!("  {MADE_UP}\n")).unwrap(), MADE_UP);
         for bad in [
             "",
@@ -130,6 +135,9 @@ mod tests {
         // It would give the key to another company.
         let e = check(OpenAi, MADE_UP).unwrap_err().to_string();
         assert!(e.contains("from Anthropic, not from OpenAI"), "{e}");
+        assert!(check(Gemini, "abc.defghijklmnopqrstuvwxyz").is_ok());
+        assert!(check(Gemini, MADE_UP).is_err() && check(Gemini, "my password").is_err());
+        assert!(check(Gemini, "sk-proj-abcdefghijklmnopqrst").is_err());
     }
 
     /// Run it by hand: cargo test --lib password_store -- --ignored

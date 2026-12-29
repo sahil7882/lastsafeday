@@ -68,7 +68,7 @@ pub fn says(reason: &str, content: &str) -> Value {
     })
 }
 
-/// Stands in for Anthropic and OpenAI. Takes only `KEY` and `OPENAI_KEY`, and answers a
+/// Stands in for the online services. Takes only the keys below, and answers a
 /// message with the first reply whose key is in it: a status, and the text or the kind
 /// of error.
 #[allow(dead_code, reason = "not every test file uses it")]
@@ -98,7 +98,12 @@ pub fn online(replies: Vec<(&'static str, u16, String)>) -> (u16, Requests) {
             };
             let claude = lower.contains(&format!("x-api-key: {KEY}"));
             let openai = lower.contains(&format!("authorization: bearer {OPENAI_KEY}"));
-            let (status, reply) = if !claude && !openai {
+            let gemini = lower.contains(&format!("x-goog-api-key: {GEMINI_KEY}"));
+            let (status, reply) = if lower.contains("x-goog-api-key") && !gemini {
+                (400, error("API key not valid"))
+            } else if gemini && head.starts_with("GET /v1beta/models") {
+                (200, json!({"models": []}))
+            } else if !claude && !openai && !gemini {
                 (401, error("authentication_error"))
             } else if head.starts_with("GET /v1/models") {
                 (
@@ -108,6 +113,8 @@ pub fn online(replies: Vec<(&'static str, u16, String)>) -> (u16, Requests) {
             } else {
                 let (path, field) = if claude {
                     ("POST /v1/messages ", "messages")
+                } else if gemini {
+                    ("POST /v1beta/models/gemini-", "contents")
                 } else {
                     ("POST /v1/responses ", "input")
                 };
@@ -124,6 +131,8 @@ pub fn online(replies: Vec<(&'static str, u16, String)>) -> (u16, Requests) {
                 };
                 let reply = if openai {
                     gpt_says(text)
+                } else if gemini {
+                    gemini_says(text)
                 } else {
                     json!({
                     "id": "msg_1", "type": "message", "role": "assistant", "model": "claude",
@@ -148,6 +157,23 @@ pub fn online(replies: Vec<(&'static str, u16, String)>) -> (u16, Requests) {
     });
     (port, requests)
 }
+
+fn gemini_says(text: &str) -> Value {
+    let usage = json!({"promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2});
+    if text == "refusal" {
+        return json!({"promptFeedback": {"blockReason": "SAFETY"}, "usageMetadata": usage});
+    }
+    json!({
+        "candidates": [{"index": 0, "finishReason": "STOP", "content": {"role": "model", "parts": [
+            {"text": "Let me look.", "thought": true},
+            {"text": text, "thoughtSignature": "eA=="}
+        ]}}],
+        "usageMetadata": usage, "modelVersion": "gemini"
+    })
+}
+
+#[allow(dead_code, reason = "not every test file uses it")]
+pub const GEMINI_KEY: &str = "made-up.key-for-gemini-000";
 
 fn gpt_says(text: &str) -> Value {
     let part = match text {
