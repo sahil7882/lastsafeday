@@ -65,6 +65,9 @@ jobs:
         with:
           name: texts
       - run: rustup toolchain install stable --profile minimal && rustup default stable
+      # The code for secure connections is in C.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
       # Pull requests are tested on Linux and Windows only.
       - if: runner.os == 'macOS'
         run: cargo test --locked --no-fail-fast

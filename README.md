@@ -73,7 +73,19 @@ ollama pull qwen3.5:4b
 lastsafeday scan ~/Documents/contracts
 ```
 
-To read all of them again, add `--replace`. Save HEIC photos as JPEG first.
+### With Claude and an API key
+
+Needs the newest version. **The documents are sent to Anthropic,** and your key pays for it. Get a key at
+[platform.claude.com](https://platform.claude.com), and paste it in the page under Documents. Or, in the terminal, put it
+into the variable `LASTSAFEDAY_ANTHROPIC_KEY` and run:
+
+```bash
+lastsafeday scan ~/Documents/contracts --with claude
+```
+
+It lists the documents and asks before it sends them. For another model, add `--model`, such as `--model claude-opus-5-6`.
+
+To read all documents again, add `--replace`. Save HEIC photos as JPEG first.
 
 ## See the results
 

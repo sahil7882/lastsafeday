@@ -2,7 +2,7 @@
 //! may send a document to another computer.
 
 use super::form::{Reading, parse, schema};
-use super::{INSTRUCTIONS, Reader};
+use super::{COPY, INSTRUCTIONS, Reader};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use rig_core::completion::CompletionRequest;
@@ -22,9 +22,6 @@ const TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const MAX_REPLY: u32 = 4096;
 const MIN_CONTEXT: u32 = 8192;
 const MAX_CONTEXT: u32 = 32768;
-
-const COPY: &str = "Copy all the text in this picture exactly as it is written, line by line. Write only the \
-text. Don't correct, translate, explain or leave out anything. If you can't read a word, write [unreadable].";
 
 #[derive(Debug)]
 pub struct Ollama {

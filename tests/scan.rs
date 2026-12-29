@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{ollama, says};
+use common::{KEY, claude, ollama, says};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Command;
@@ -749,4 +749,154 @@ fn id_numbers_are_not_remembered() {
     let (ok, out) = f.scan(9, &[]);
     assert!(ok && out.contains("Nothing new"), "{out}");
     same_as_everything(&f, port);
+}
+
+impl Folder {
+    /// Reads with Claude. `answer` is what the user types.
+    fn claude(&self, port: u16, key: Option<&str>, answer: &str, more: &[&str]) -> (bool, String) {
+        use std::io::Write;
+        let mut program = Command::new(env!("CARGO_BIN_EXE_lastsafeday"));
+        program
+            .current_dir(&self.0)
+            .args(["scan", "--today", "2026-12-10", "--with", "claude"])
+            .args(more)
+            .env("LASTSAFEDAY_TEST_PORT", port.to_string())
+            .env(
+                "ANTHROPIC_API_KEY",
+                concat!("sk-", "ant-the-key-of-another-program"),
+            )
+            .env("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        match key {
+            Some(key) => program.env("LASTSAFEDAY_ANTHROPIC_KEY", key),
+            None => program.env_remove("LASTSAFEDAY_ANTHROPIC_KEY"),
+        };
+        let mut program = program.spawn().unwrap();
+        // It may have ended without asking.
+        let _ = writeln!(program.stdin.take().unwrap(), "{answer}");
+        let out = program.wait_with_output().unwrap();
+        let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+        text.push_str(&String::from_utf8_lossy(&out.stderr));
+        assert!(!text.contains("sk-ant-"), "{text}");
+        (out.status.success(), text)
+    }
+}
+
+#[test]
+fn claude_reads_documents_after_the_user_agrees() {
+    let f = Folder::new("claude");
+    f.file("gym.txt", GYM);
+    let (port, requests) = claude(vec![("GYM", 200, gym_form().to_string())]);
+    for answer in ["", "no", "y"] {
+        let (ok, text) = f.claude(port, Some(KEY), answer, &[]);
+        assert!(!ok && text.contains("Nothing was sent"), "{answer}: {text}");
+        assert!(
+            text.contains("sent to Anthropic") && text.contains("gym.txt"),
+            "{text}"
+        );
+    }
+    assert!(requests.lock().unwrap().is_empty());
+    assert!(!f.0.join("facts.json").exists());
+
+    let (ok, text) = f.claude(port, Some(KEY), "yes", &[]);
+    assert!(ok && text.contains("cancel by 30 Dec 2026"), "{text}");
+    let sent = requests.lock().unwrap().remove(0);
+    assert_eq!(sent["model"], "claude-sonnet-5-6");
+    assert_eq!(sent["output_config"]["effort"], "medium");
+    // These are errors for current models.
+    for no in ["temperature", "top_p", "top_k", "tool_choice", "tools"] {
+        assert!(sent.get(no).is_none(), "{no}: {sent}");
+    }
+    let schema = sent["output_config"]["format"]["schema"].to_string();
+    for no in [
+        "\"minimum",
+        "\"maximum",
+        "\"maxItems",
+        "\"format\"",
+        "oneOf",
+        "$ref",
+    ] {
+        assert!(!schema.contains(no), "{no}: {schema}");
+    }
+    assert!(schema.contains("\"title\"") && schema.contains("\"minItems\":1"));
+    assert!(sent["messages"].to_string().contains("60 days' notice"));
+
+    // Nothing new asks nothing.
+    let (ok, text) = f.claude(9, None, "", &[]);
+    assert!(ok && text.contains("Nothing new to read"), "{text}");
+    let (ok, _) = f.claude(
+        port,
+        Some(KEY),
+        "",
+        &["--replace", "--yes", "--model", "claude-opus-5-6"],
+    );
+    assert!(ok);
+    assert_eq!(requests.lock().unwrap()[0]["model"], "claude-opus-5-6");
+}
+
+#[test]
+fn a_problem_with_the_key_or_the_service_changes_nothing() {
+    let f = Folder::new("claude-stop");
+    f.file("a.txt", GYM);
+    let (port, _) = claude(vec![("GYM", 200, gym_form().to_string())]);
+    assert!(f.claude(port, Some(KEY), "yes", &[]).0);
+    let before = f.read("facts.json");
+    f.file("b.txt", "SECOND. The guarantee ends on 31 May 2027.");
+    // The key of Claude Code is never used.
+    let (ok, text) = f.claude(port, None, "yes", &[]);
+    assert!(!ok && text.contains("no API key"), "{text}");
+    let (ok, text) = f.claude(port, Some("sk-ant-wrong"), "yes", &[]);
+    assert!(!ok && text.contains("doesn't accept the API key"), "{text}");
+    for (status, kind, why) in [
+        (400, "credit balance is too low", "no credit"),
+        (402, "billing_error", "payment"),
+        (404, "not_found_error", "can't use this model"),
+        (429, "rate_limit_error", "limit"),
+        (529, "overloaded_error", "isn't available"),
+    ] {
+        let (port, requests) = claude(vec![("SECOND", status, kind.into())]);
+        let (ok, text) = f.claude(port, Some(KEY), "yes", &[]);
+        assert!(!ok && text.contains(why), "{status}: {text}");
+        // Only a busy service is asked again.
+        let tries = if status == 429 || status == 529 { 4 } else { 1 };
+        assert_eq!(requests.lock().unwrap().len(), tries, "{status}");
+        assert_eq!(f.read("facts.json"), before);
+    }
+    // A problem with one document is a question about that one.
+    for (status, reply) in [(400, "invalid_request_error"), (200, "refusal"), (200, "{")] {
+        let f = Folder::new("claude-one");
+        f.file("a.txt", GYM).file("b.txt", "SECOND");
+        let (port, _) = claude(vec![
+            ("SECOND", status, reply.into()),
+            ("GYM", 200, gym_form().to_string()),
+        ]);
+        let (ok, text) = f.claude(port, Some(KEY), "yes", &[]);
+        assert!(
+            ok && text.contains("cancel by 30 Dec 2026"),
+            "{reply}: {text}"
+        );
+        assert!(
+            text.contains("This document wasn't read"),
+            "{reply}: {text}"
+        );
+    }
+}
+
+#[test]
+fn claude_reads_photos_and_they_are_never_ready() {
+    let f = Folder::new("claude-photo");
+    std::fs::write(f.0.join("gym.png"), b"\x89PNG\r\n\x1a\nx").unwrap();
+    let (port, requests) = claude(vec![
+        ("Copy all the text", 200, GYM.into()),
+        ("GYM", 200, gym_form().to_string()),
+    ]);
+    let (ok, text) = f.claude(port, Some(KEY), "yes", &[]);
+    assert!(
+        ok && text.contains("CHECK") && !text.contains("READY"),
+        "{text}"
+    );
+    let sent = requests.lock().unwrap()[0]["messages"].to_string();
+    assert!(sent.contains("image/png"), "{sent}");
 }
