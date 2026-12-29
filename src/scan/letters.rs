@@ -2,17 +2,9 @@
 //! time, so it can't do this, and a letter that is missed leaves an old date.
 
 use crate::facts::{Document, Unclear};
+use crate::lang::changes_another;
 use crate::redact;
-use regex::Regex;
 use std::collections::BTreeSet;
-use std::sync::LazyLock;
-
-static CHANGE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)\b(?:amend(?:s|ed|ing|ment|ments)?|addendum|chang(?:e|es|ed|ing) (?:to|in|of) (?:your|the|our|this)|(?:following|agreed|these) changes?|replaces|variation (?:to|of)|supersedes?|varied)\b",
-    )
-    .expect("valid pattern")
-});
 
 /// What suggests that a document changes another one.
 pub(super) struct Signs {
@@ -27,7 +19,7 @@ impl Signs {
     pub(super) fn new(text: &str, ai: bool) -> Self {
         let text = simple(text);
         Self {
-            words: CHANGE.is_match(&text),
+            words: changes_another(&text),
             text,
             ai,
         }

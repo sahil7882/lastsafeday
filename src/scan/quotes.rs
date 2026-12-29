@@ -4,7 +4,7 @@
 use crate::ai::Reading;
 use crate::dates::term_end;
 use crate::facts::{Fact, FactType};
-use crate::lang::{Language, PeriodClass, language};
+use crate::lang::{Language, PeriodClass};
 use crate::read::Source;
 use crate::verify::{Checked, Verdict, date_class, verify};
 use jiff::civil::Date;
@@ -15,12 +15,14 @@ const MAX_WORDS: usize = 25;
 
 pub(super) fn repair(source: Source, r: &mut Reading) {
     let doc = Checked::new(source, &r.language);
-    let Some(lang) = language(&r.language) else {
+    let Some(lang) = doc.language() else {
         return;
     };
     for f in &mut r.facts {
-        grow(f, &doc);
+        correct(f, &doc, lang);
+        grow(f, &doc, lang);
     }
+    only_first_term(&mut r.facts, &doc, lang);
     for i in 0..r.facts.len() {
         if let Some(length) = length_behind(&r.facts[i], &r.facts, &doc, lang) {
             r.facts[i] = length;
@@ -39,7 +41,7 @@ pub(super) fn repair(source: Source, r: &mut Reading) {
         let Some(at) = once(&doc, &f.quote) else {
             continue;
         };
-        let sentence = &doc.text.clean[sentence(&doc.text.clean, &at)];
+        let sentence = &doc.text.clean[sentence(&doc.text.clean, &at, lang)];
         if let Some(anchor) = (lang.anchor)(sentence) {
             let mut fact = Fact {
                 fact_type: FactType::NoticeAnchor,
@@ -47,16 +49,53 @@ pub(super) fn repair(source: Source, r: &mut Reading) {
                 unit: None,
                 ..f.clone()
             };
-            grow(&mut fact, &doc);
+            grow(&mut fact, &doc, lang);
             anchors.push(fact);
         }
     }
     r.facts.extend(anchors);
 }
 
+/// Small models misread "it renews, unless it isn't wanted". If the quoted words
+/// clearly say something else than the model, the words count.
+fn correct(f: &mut Fact, doc: &Checked, lang: &Language) {
+    let Some(at) = once(doc, &f.quote) else {
+        return;
+    };
+    let quote = &doc.text.clean[at];
+    let said = match f.fact_type {
+        // Only this way: a renewal that is missed is worse than one too many.
+        FactType::AutoRenews => (lang.auto_renews)(quote)
+            .filter(|renews| *renews)
+            .map(|b| b.to_string()),
+        FactType::NoticeAnchor => (lang.anchor)(quote).map(|a| a.name().to_string()),
+        _ => None,
+    };
+    if let Some(said) = said {
+        f.value = said;
+    }
+}
+
+/// Many contracts have a fixed term, and can be ended at any time after it. Both
+/// rules can't be the notice for one deadline, and the first one comes first.
+fn only_first_term(facts: &mut Vec<Fact>, doc: &Checked, lang: &Language) {
+    for t in [FactType::NoticePeriod, FactType::NoticeAnchor] {
+        let later = |f: &Fact| {
+            f.fact_type == t
+                && once(doc, &f.quote).is_some_and(|at| (lang.after_the_term)(&doc.text.clean, &at))
+        };
+        let first: Vec<String> = facts
+            .iter()
+            .filter(|f| f.fact_type == t && !later(f))
+            .map(|f| f.obligation_id.clone())
+            .collect();
+        facts.retain(|f| !later(f) || !first.contains(&f.obligation_id));
+    }
+}
+
 /// A quote such as "24 months" is right but doesn't show its meaning. Adds words
 /// around it, within the sentence, until the checks accept it.
-fn grow(f: &mut Fact, doc: &Checked) {
+fn grow(f: &mut Fact, doc: &Checked, lang: &Language) {
     if !matches!(verify(f, doc).verdict, Verdict::Unconfirmed(_)) {
         return;
     }
@@ -64,7 +103,7 @@ fn grow(f: &mut Fact, doc: &Checked) {
         return;
     };
     let clean = &doc.text.clean;
-    let limit = sentence(clean, &at);
+    let limit = sentence(clean, &at, lang);
     let mut starts = vec![at.start];
     let before = clean[limit.start..at.start].match_indices(' ').rev();
     starts.extend(before.skip(1).map(|(i, _)| limit.start + i + 1));
@@ -98,7 +137,7 @@ fn length_behind(f: &Fact, all: &[Fact], doc: &Checked, lang: &Language) -> Opti
         return None;
     }
     let at = once(doc, &f.quote)?;
-    let within = sentence(&doc.text.clean, &at);
+    let within = sentence(&doc.text.clean, &at, lang);
     let (period, from) = (lang.length_from)(&doc.text.clean[within.clone()])?;
     // Another length in the document could be the one that applies.
     let mut lengths = doc.analysis.periods.iter();
@@ -131,7 +170,7 @@ fn length_behind(f: &Fact, all: &[Fact], doc: &Checked, lang: &Language) -> Opti
         unit: Some(period.unit),
         ..f.clone()
     };
-    grow(&mut length, doc);
+    grow(&mut length, doc, lang);
     confirmed(&length, doc).then_some(length)
 }
 
@@ -149,11 +188,12 @@ fn once(doc: &Checked, quote: &str) -> Option<Range<usize>> {
 }
 
 /// The sentence or paragraph around a place in the text.
-fn sentence(clean: &str, at: &Range<usize>) -> Range<usize> {
+fn sentence(clean: &str, at: &Range<usize>, lang: &Language) -> Range<usize> {
     let ends = |(i, c): (usize, char)| {
         let mut next = clean[i + c.len_utf8()..].chars();
         match c {
             '\n' => Some((i, i + 1)),
+            '.' if (lang.goes_on)(&clean[..i]) => None,
             '.' | '!' | '?' if next.next() == Some(' ') && next.next()?.is_uppercase() => {
                 Some((i + 1, i + 2))
             }
@@ -235,6 +275,48 @@ mod tests {
         // Found by code in the same sentence.
         assert_eq!(got[2].0, FactType::NoticeAnchor);
         assert!(got[2].2, "{got:?}");
+    }
+
+    /// Real mistakes of a small model with German contracts.
+    #[test]
+    fn what_a_small_model_misreads_is_corrected() {
+        let text = "Der Vertrag beginnt am 1. März 2026. Die Mindestlaufzeit beträgt 12 Monate. Er \
+                    kann mit einer Frist von einem Monat zum Ende der Mindestlaufzeit gekündigt \
+                    werden. Wird er nicht gekündigt, verlängert er sich auf unbestimmte Zeit und \
+                    ist dann jederzeit mit einer Frist von zwei Monaten kündbar.";
+        let first = "mit einer Frist von einem Monat zum Ende der Mindestlaufzeit";
+        let later = "jederzeit mit einer Frist von zwei Monaten kündbar";
+        let renews = "verlängert er sich auf unbestimmte Zeit";
+        let got = repaired(
+            text,
+            &[
+                (FactType::NoticePeriod, "1", Some("months"), first),
+                (FactType::NoticeAnchor, "end_of_term", None, first),
+                (FactType::NoticePeriod, "2", Some("months"), later),
+                (FactType::NoticeAnchor, "any_time", None, "jederzeit"),
+                (FactType::AutoRenews, "false", None, renews),
+            ],
+        );
+        let types: Vec<FactType> = got.iter().map(|f| f.0).collect();
+        assert_eq!(
+            types,
+            [
+                FactType::NoticePeriod,
+                FactType::NoticeAnchor,
+                FactType::AutoRenews
+            ]
+        );
+        assert!(got.iter().all(|f| f.2), "{got:?}");
+        // The rule for later stays if it is the only one, and isn't confirmed.
+        let got = repaired(
+            text,
+            &[(FactType::NoticePeriod, "2", Some("months"), later)],
+        );
+        assert!(got.iter().any(|f| f.0 == FactType::NoticePeriod && !f.2));
+        // Never the other way round: a missed renewal is worse than one too many.
+        let text = "The contract does not renew automatically.";
+        let got = repaired(text, &[(FactType::AutoRenews, "true", None, text)]);
+        assert!(!got[0].2, "{got:?}");
     }
 
     #[test]
