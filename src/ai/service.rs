@@ -5,16 +5,18 @@
 pub enum Service {
     Claude,
     OpenAi,
+    Gemini,
 }
 
 impl Service {
-    pub const ALL: [Self; 2] = [Self::Claude, Self::OpenAi];
+    pub const ALL: [Self; 3] = [Self::Claude, Self::OpenAi, Self::Gemini];
 
     /// For forms.
     pub fn id(self) -> &'static str {
         match self {
             Self::Claude => "claude",
             Self::OpenAi => "openai",
+            Self::Gemini => "gemini",
         }
     }
 
@@ -27,6 +29,7 @@ impl Service {
         match self {
             Self::Claude => "Claude",
             Self::OpenAi => "OpenAI",
+            Self::Gemini => "Gemini",
         }
     }
 
@@ -35,6 +38,7 @@ impl Service {
         match self {
             Self::Claude => "Anthropic",
             Self::OpenAi => "OpenAI",
+            Self::Gemini => "Google",
         }
     }
 
@@ -51,6 +55,11 @@ impl Service {
                 ("gpt-6.2-sol", "GPT-6.2 Sol"),
                 ("gpt-6.3-astra", "GPT-6.3 Astra"),
                 ("gpt-6-luna", "GPT-6 Luna"),
+            ],
+            Self::Gemini => &[
+                ("gemini-helium", "Gemini Helium"),
+                ("gemini-4-carbon", "Gemini Carbon"),
+                ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"),
             ],
         }
     }
@@ -72,6 +81,7 @@ impl Service {
         match self {
             Self::Claude => "LASTSAFEDAY_ANTHROPIC_KEY",
             Self::OpenAi => "LASTSAFEDAY_OPENAI_KEY",
+            Self::Gemini => "LASTSAFEDAY_GEMINI_KEY",
         }
     }
 
@@ -80,6 +90,7 @@ impl Service {
         match self {
             Self::Claude => "platform.claude.com",
             Self::OpenAi => "platform.openai.com",
+            Self::Gemini => "aistudio.google.com",
         }
     }
 
@@ -88,14 +99,16 @@ impl Service {
         match self {
             Self::Claude => "Claude",
             Self::OpenAi => "ChatGPT",
+            Self::Gemini => "Gemini",
         }
     }
 
-    /// How its keys start.
+    /// How its keys start. Empty if they have no fixed start.
     pub fn key_start(self) -> &'static str {
         match self {
             Self::Claude => "sk-ant-",
             Self::OpenAi => "sk-",
+            Self::Gemini => "",
         }
     }
 
@@ -103,6 +116,18 @@ impl Service {
     pub fn cost(self) -> &'static str {
         match self {
             Self::Claude | Self::OpenAi => "2 to 4 cents",
+            Self::Gemini => "1 to 3 cents",
+        }
+    }
+
+    /// What the user has to know before documents are sent there.
+    pub fn warning(self) -> Option<&'static str> {
+        match self {
+            Self::Claude | Self::OpenAi => None,
+            Self::Gemini => Some(
+                "Turn on billing for this key first. If you use Google's free quota, Google may \
+                 use your documents to improve its products, and people there may read them.",
+            ),
         }
     }
 }

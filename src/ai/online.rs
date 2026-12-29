@@ -10,8 +10,9 @@ use rig_core::completion::message::{
     DocumentSourceKind, Image, ImageMediaType, Message, StopReason, UserContent,
 };
 use rig_core::completion::options::{Effort, Reasoning};
-use rig_core::error::ErrorReport;
+use rig_core::error::{ErrorKind, ErrorReport};
 use rig_core::providers::anthropic::AnthropicConfig;
+use rig_core::providers::gemini::GeminiConfig;
 use rig_core::providers::openai::{OpenAIConfig, extension::OpenAiOptions};
 use rig_reqwest::{ReqwestClient, reqwest};
 use schemars::Schema;
@@ -38,6 +39,7 @@ pub struct Online {
 enum Account {
     Claude(AnthropicConfig),
     OpenAi(OpenAIConfig),
+    Gemini(GeminiConfig),
 }
 
 impl Online {
@@ -74,6 +76,13 @@ impl Online {
                     None => account,
                 })
             }
+            Service::Gemini => {
+                let account = GeminiConfig::new(key);
+                Account::Gemini(match test {
+                    Some(address) => account.with_base_url(address),
+                    None => account,
+                })
+            }
         };
         let online = Self {
             service,
@@ -89,6 +98,7 @@ impl Online {
             match &online.account {
                 Account::Claude(a) => a.clone().connect(http).verify().await,
                 Account::OpenAi(a) => a.clone().connect(http).verify().await,
+                Account::Gemini(a) => a.clone().connect(http).verify().await,
             }
         });
         checked.map_err(|e| explain(service, &e.report()))?;
@@ -121,6 +131,11 @@ impl Online {
                             reply.stop()
                         };
                         Ok((stop, reply.text()))
+                    }
+                    Account::Gemini(a) => {
+                        let model = a.clone().connect(http).completion(&self.model);
+                        let reply = model.call(request).await?;
+                        Ok((reply.stop(), reply.text()))
                     }
                 }
             });
@@ -156,7 +171,7 @@ impl Reader for Online {
     fn read(&self, document: &str) -> Result<Reading> {
         let request = CompletionRequest::new(format!("The document:\n\n{document}"))
             .preamble(INSTRUCTIONS)
-            .output_schema(allowed_schema());
+            .output_schema(allowed_schema(self.service));
         parse(&self.ask(request)?)
     }
 
@@ -197,25 +212,34 @@ impl Reader for Online {
 
 /// Claude's API answers with an error to limits for lists and numbers, and OpenAI's to
 /// formats it doesn't know. They are only needed by small models. `parse` checks the reply in any case.
-fn allowed_schema() -> Schema {
-    fn clean(schema: &mut Value) {
+fn allowed_schema(service: Service) -> Schema {
+    fn clean(schema: &mut Value, service: Service) {
         let Some(schema) = schema.as_object_mut() else {
             return;
         };
         for limit in ["maxItems", "minimum", "maximum", "format", "$schema"] {
             schema.remove(limit);
         }
+        if service == Service::Gemini {
+            // It doesn't list these two, so it could ignore them or refuse them.
+            schema.remove("pattern");
+            if let Some(only) = schema.remove("const") {
+                schema.insert("enum".into(), Value::Array(vec![only]));
+            }
+        }
         for (keyword, value) in schema {
             match (keyword.as_str(), value) {
                 // The keys in here are names of fields, not keywords.
-                ("properties", Value::Object(fields)) => fields.values_mut().for_each(clean),
-                (_, Value::Array(all)) => all.iter_mut().for_each(clean),
-                (_, one) => clean(one),
+                ("properties", Value::Object(fields)) => {
+                    fields.values_mut().for_each(|f| clean(f, service))
+                }
+                (_, Value::Array(all)) => all.iter_mut().for_each(|s| clean(s, service)),
+                (_, one) => clean(one, service),
             }
         }
     }
     let mut value = schema().to_value();
-    clean(&mut value);
+    clean(&mut value, service);
     value.try_into().unwrap_or_else(|_| schema())
 }
 
@@ -245,10 +269,18 @@ fn no_money(e: &ErrorReport) -> bool {
 fn explain(service: Service, e: &ErrorReport) -> anyhow::Error {
     let (name, company) = (service.name(), service.company());
     let stop = |why: String| anyhow!(Stop(why));
+    let text = e.message.to_lowercase();
     match e.http_status {
         _ if no_money(e) => stop(format!(
             "Your {company} account has no credit left, or has reached its spending limit"
         )),
+        // Google has no status of its own for these.
+        Some(400) if text.contains("api key") => {
+            stop(format!("{company} doesn't accept the API key"))
+        }
+        Some(400) if text.contains("location is not supported") => {
+            stop(format!("{company} doesn't offer {name} where you are"))
+        }
         Some(401) => stop(format!("{company} doesn't accept the API key")),
         Some(402) => stop(format!(
             "{company} reports a problem with the payment for this key"
@@ -263,6 +295,10 @@ fn explain(service: Service, e: &ErrorReport) -> anyhow::Error {
         )),
         Some(413) => anyhow!("it is too large for {name}"),
         Some(status) => anyhow!("{name} can't read this document (error {status})"),
+        // It has answered, such as that it doesn't want to read this.
+        None if !matches!(e.kind, ErrorKind::Http | ErrorKind::Timeout) => {
+            anyhow!("{name} didn't answer for this document")
+        }
         None => stop(format!(
             "{company} can't be reached. Check the internet connection"
         )),
@@ -272,7 +308,6 @@ fn explain(service: Service, e: &ErrorReport) -> anyhow::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rig_core::error::ErrorKind;
 
     #[test]
     fn only_problems_with_one_document_let_the_others_go_on() {

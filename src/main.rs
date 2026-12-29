@@ -28,6 +28,8 @@ enum Reader {
     /// GPT, on OpenAI's servers.
     #[value(name = "openai")]
     OpenAi,
+    /// Gemini, on Google's servers.
+    Gemini,
 }
 
 impl Reader {
@@ -36,6 +38,7 @@ impl Reader {
             Self::Local => None,
             Self::Claude => Some(ai::Service::Claude),
             Self::OpenAi => Some(ai::Service::OpenAi),
+            Self::Gemini => Some(ai::Service::Gemini),
         }
     }
 }
@@ -302,6 +305,9 @@ fn agrees(plan: &scan::Plan, service: ai::Service, model: &str) -> Result<bool> 
     );
     for f in plan.to_read() {
         println!("  {}", output::plain(&f.name));
+    }
+    if let Some(warning) = service.warning() {
+        println!("{warning}");
     }
     println!("{model} reads them, and your API key pays for it. Send them? Type yes:");
     let mut answer = String::new();

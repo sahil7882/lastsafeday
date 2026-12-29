@@ -53,6 +53,7 @@ impl Open {
             .env("LASTSAFEDAY_TEST_PORT", port.to_string())
             .env_remove("LASTSAFEDAY_ANTHROPIC_KEY")
             .env_remove("LASTSAFEDAY_OPENAI_KEY")
+            .env_remove("LASTSAFEDAY_GEMINI_KEY")
             .env("LOCALAPPDATA", folder.join(".own"))
             .env("XDG_DATA_HOME", folder.join(".own"))
             .env("HOME", &folder)
@@ -1471,5 +1472,6 @@ fn claude_reads_only_what_the_user_agreed_to() {
     wait(&open);
     assert_eq!(requests.lock().unwrap()[1]["model"], "gpt-6.2-sol");
     open.post("key/remove", "service=openai", &own);
-    assert!(!open.get("read").1.contains("Send 1"));
+    let page = open.get("read").1;
+    assert!(!page.contains("Send 1") && page.contains("free quota"));
 }

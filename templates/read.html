@@ -47,6 +47,7 @@
 {% for s in services %}
 <details name="service"{% if s.open %} open{% endif %}><summary>{{ s.service.name() }}{% if s.service.name() != s.service.company() %} <span>from {{ s.service.company() }}</span>{% endif %}{% if s.key %} <span class="set">ready to use</span>{% endif %}</summary>
 {% if !s.problem.is_empty() %}<p class="problem" role="alert">{{ s.problem }}</p>{% endif %}
+{% if let Some(w) = s.service.warning() %}<p>{{ w }}</p>{% endif %}
 {% if s.key %}
 <form method="post" action="read/start">
 {% if known && new == 0 %}<input type="hidden" name="all" value="1">{% endif %}
@@ -57,7 +58,7 @@
 <p class="place">With {{ s.service.models()[0].1 }}, one document costs roughly {{ s.service.cost() }}.</p>
 {% if s.fixed_key %}<p class="place">The API key comes from the environment.</p>{% else %}<form method="post" action="key/remove"><input type="hidden" name="service" value="{{ s.service.id() }}"><button class="plain">Remove the API key from this computer</button></form>{% endif %}
 {% else %}
-<form method="post" action="key"><input type="hidden" name="service" value="{{ s.service.id() }}"><label>API key <input type="password" name="key" placeholder="{{ s.service.key_start() }}" autocomplete="off" spellcheck="false" required></label><button>Save the key</button></form>
+<form method="post" action="key"><input type="hidden" name="service" value="{{ s.service.id() }}"><label>API key <input type="password" name="key"{% if !s.service.key_start().is_empty() %} placeholder="{{ s.service.key_start() }}"{% endif %} autocomplete="off" spellcheck="false" required></label><button>Save the key</button></form>
 <p class="place">Get one at {{ s.service.site() }}. A subscription to {{ s.service.subscription() }} is not an API key. The key is kept in the password store of your system. No document is sent before you say so.</p>
 {% endif %}
 </details>
