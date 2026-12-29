@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{KEY, claude, ollama, says};
+use common::{KEY, OPENAI_KEY, ollama, online, says};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -49,9 +49,10 @@ impl Open {
             .args(["open", "--no-browser", "--today", "2026-12-10"])
             .args(["--port", &port.to_string()])
             .args(more)
-            // Never the real password store or Anthropic. The same port is used for both.
+            // Never the real password store or service. The same port is used for both.
             .env("LASTSAFEDAY_TEST_PORT", port.to_string())
             .env_remove("LASTSAFEDAY_ANTHROPIC_KEY")
+            .env_remove("LASTSAFEDAY_OPENAI_KEY")
             .env("LOCALAPPDATA", folder.join(".own"))
             .env("XDG_DATA_HOME", folder.join(".own"))
             .env("HOME", &folder)
@@ -1388,17 +1389,17 @@ fn too_much_is_refused_and_the_rest_is_added() {
 
 #[test]
 fn claude_reads_only_what_the_user_agreed_to() {
-    let (port, requests) = claude(vec![("ONE", 200, guarantee("one"))]);
+    let (port, requests) = online(vec![("ONE", 200, guarantee("one"))]);
     let open = Open::with_model(&[("one.txt", GUARANTEE)], None, port);
     let own = format!("http://{}", open.host);
     let sent = || requests.lock().unwrap().len();
     let page = open.get("read").1;
     assert!(
-        page.contains("type=\"password\"") && !page.contains("to Claude<"),
+        page.contains("type=\"password\"") && !page.contains("Send 1"),
         "{page}"
     );
     // Without a key, nothing is sent.
-    let yes = "claude=claude-sonnet-5-6&count=1";
+    let yes = "model=claude-sonnet-5-6&count=1";
     open.post("read/start", yes, &own);
     wait(&open);
     assert!(open.get("read").1.contains("no API key"));
@@ -1409,7 +1410,11 @@ fn claude_reads_only_what_the_user_agreed_to() {
             "doesn&#39;t accept",
         ),
     ] {
-        assert_eq!(open.post("key", &format!("key={key}"), &own).0, 303);
+        assert_eq!(
+            open.post("key", &format!("service=claude&key={key}"), &own)
+                .0,
+            303
+        );
         let page = open.get("read").1;
         assert!(
             page.contains(why) && page.contains("role=\"alert\""),
@@ -1417,13 +1422,17 @@ fn claude_reads_only_what_the_user_agreed_to() {
         );
         assert!(!page.contains(key), "{page}");
     }
-    let (code, _) = open.post("key", &format!("key={KEY}"), "https://evil.example");
+    let (code, _) = open.post(
+        "key",
+        &format!("service=claude&key={KEY}"),
+        "https://evil.example",
+    );
     assert_eq!(code, 404);
-    open.post("key", &format!("key=+{KEY}+"), &own);
+    open.post("key", &format!("service=claude&key=+{KEY}+"), &own);
     let page = open.get("read").1;
-    assert!(page.contains("Send 1 document to Claude"), "{page}");
+    assert!(page.contains("Send 1 document to Anthropic"), "{page}");
     assert!(
-        page.contains("sent to Anthropic") && !page.contains(KEY),
+        page.contains("are sent to the one you choose") && !page.contains(KEY),
         "{page}"
     );
 
@@ -1433,7 +1442,7 @@ fn claude_reads_only_what_the_user_agreed_to() {
     wait(&open);
     assert!(open.get("read").1.contains("have changed"));
     std::fs::remove_file(open.folder.join("private.txt")).unwrap();
-    open.post("read/start", "claude=other&count=1", &own);
+    open.post("read/start", "model=other&count=1", &own);
     wait(&open);
     assert_eq!(sent(), 0);
 
@@ -1446,6 +1455,21 @@ fn claude_reads_only_what_the_user_agreed_to() {
         let text = std::fs::read(open.folder.join(&name)).unwrap();
         assert!(!String::from_utf8_lossy(&text).contains(KEY), "{name}");
     }
-    open.post("key/remove", "", &own);
-    assert!(open.get("read").1.contains("type=\"password\""));
+    // Each service has its own key.
+    open.post("key", &format!("service=openai&key={KEY}"), &own);
+    let page = open.get("read").1;
+    assert!(page.contains("from Anthropic, not from OpenAI"), "{page}");
+    open.post("read/start", "all=1&model=gpt-6.2-sol&count=1", &own);
+    wait(&open);
+    assert!(open.get("read").1.contains("no API key for OpenAI"));
+    assert_eq!(sent(), 1);
+    open.post("key", &format!("service=openai&key={OPENAI_KEY}"), &own);
+    open.post("key/remove", "service=claude", &own);
+    let page = open.get("read").1;
+    assert!(page.contains("to OpenAI<") && !page.contains("to Anthropic<"));
+    open.post("read/start", "all=1&model=gpt-6.2-sol&count=1", &own);
+    wait(&open);
+    assert_eq!(requests.lock().unwrap()[1]["model"], "gpt-6.2-sol");
+    open.post("key/remove", "service=openai", &own);
+    assert!(!open.get("read").1.contains("Send 1"));
 }

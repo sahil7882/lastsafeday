@@ -79,8 +79,8 @@ struct App {
     reading: Reading,
     /// What happened to the documents that were added last.
     added: Mutex<Option<upload::Added>>,
-    /// Why the API key couldn't be saved. Shown once.
-    key_problem: Mutex<String>,
+    /// Why the API key of a service couldn't be saved. Shown once.
+    key_problem: Mutex<Option<(ai::Service, String)>>,
     last: Mutex<Option<(Stamp, Arc<Results>)>>,
 }
 
@@ -325,21 +325,24 @@ async fn read_state(State(app): State<Arc<App>>) -> impl IntoResponse {
 
 #[derive(Deserialize)]
 struct NewKey {
+    service: String,
+    /// Empty to remove the key.
+    #[serde(default)]
     key: String,
 }
 
-/// Asks Anthropic if the key works before it is saved. That costs nothing.
+/// Asks the service if the key works before it is saved. That costs nothing.
 async fn save_key(State(app): State<Arc<App>>, Form(sent): Form<NewKey>) -> Redirect {
-    app.change_key(move || {
-        let key = ai::key::check(&sent.key)?;
-        ai::Claude::with_key(ai::CLAUDE_MODELS[0].0, key)?;
-        ai::key::save(key)
+    app.change_key(&sent.service, move |service| {
+        let key = ai::key::check(service, &sent.key)?;
+        ai::Online::with_key(service, service.default_model(), key)?;
+        ai::key::save(service, key)
     })
     .await
 }
 
-async fn remove_key(State(app): State<Arc<App>>) -> Redirect {
-    app.change_key(ai::key::remove).await
+async fn remove_key(State(app): State<Arc<App>>, Form(sent): Form<NewKey>) -> Redirect {
+    app.change_key(&sent.service, ai::key::remove).await
 }
 
 async fn read_start(State(app): State<Arc<App>>, Form(wish): Form<reading::Start>) -> Redirect {
@@ -437,19 +440,26 @@ impl App {
 
     /// Runs apart from the pages, because it can wait for the network or for the
     /// user to unlock the password store.
-    async fn change_key(&self, work: impl FnOnce() -> Result<()> + Send + 'static) -> Redirect {
-        let result = tokio::task::spawn_blocking(work).await;
-        let problem = match result {
-            Ok(Ok(())) => String::new(),
-            Ok(Err(e)) => format!("{e:#}."),
-            Err(_) => "The key couldn't be changed.".into(),
+    async fn change_key(
+        &self,
+        service: &str,
+        work: impl FnOnce(ai::Service) -> Result<()> + Send + 'static,
+    ) -> Redirect {
+        // An absolute address, because the pages are at different depths.
+        let back = Redirect::to(&format!("{}read", self.root()));
+        let Some(service) = ai::Service::from_id(service) else {
+            return back;
+        };
+        let problem = match tokio::task::spawn_blocking(move || work(service)).await {
+            Ok(Ok(())) => None,
+            Ok(Err(e)) => Some(format!("{e:#}.")),
+            Err(_) => Some("The key couldn't be changed.".into()),
         };
         *self
             .key_problem
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = problem;
-        // An absolute address, because the pages are at different depths.
-        Redirect::to(&format!("{}read", self.root()))
+            .unwrap_or_else(PoisonError::into_inner) = problem.map(|p| (service, p));
+        back
     }
 
     /// The name of the folder, for the user.

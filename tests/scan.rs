@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{KEY, claude, ollama, says};
+use common::{KEY, OPENAI_KEY, ollama, online, says};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Command;
@@ -754,11 +754,22 @@ fn id_numbers_are_not_remembered() {
 impl Folder {
     /// Reads with Claude. `answer` is what the user types.
     fn claude(&self, port: u16, key: Option<&str>, answer: &str, more: &[&str]) -> (bool, String) {
+        self.online("claude", port, key, answer, more)
+    }
+
+    fn online(
+        &self,
+        with: &str,
+        port: u16,
+        key: Option<&str>,
+        answer: &str,
+        more: &[&str],
+    ) -> (bool, String) {
         use std::io::Write;
         let mut program = Command::new(env!("CARGO_BIN_EXE_lastsafeday"));
         program
             .current_dir(&self.0)
-            .args(["scan", "--today", "2026-12-10", "--with", "claude"])
+            .args(["scan", "--today", "2026-12-10", "--with", with])
             .args(more)
             .env("LASTSAFEDAY_TEST_PORT", port.to_string())
             .env(
@@ -766,20 +777,30 @@ impl Folder {
                 concat!("sk-", "ant-the-key-of-another-program"),
             )
             .env("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
+            .env("OPENAI_API_KEY", OPENAI_KEY)
+            .env("OPENAI_BASE_URL", "http://127.0.0.1:9")
+            .env_remove("LASTSAFEDAY_ANTHROPIC_KEY")
+            .env_remove("LASTSAFEDAY_OPENAI_KEY")
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
-        match key {
-            Some(key) => program.env("LASTSAFEDAY_ANTHROPIC_KEY", key),
-            None => program.env_remove("LASTSAFEDAY_ANTHROPIC_KEY"),
-        };
+        if let Some(key) = key {
+            let variable = match with {
+                "claude" => "LASTSAFEDAY_ANTHROPIC_KEY",
+                _ => "LASTSAFEDAY_OPENAI_KEY",
+            };
+            program.env(variable, key);
+        }
         let mut program = program.spawn().unwrap();
         // It may have ended without asking.
         let _ = writeln!(program.stdin.take().unwrap(), "{answer}");
         let out = program.wait_with_output().unwrap();
         let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
         text.push_str(&String::from_utf8_lossy(&out.stderr));
-        assert!(!text.contains("sk-ant-"), "{text}");
+        assert!(
+            !text.contains("sk-ant-") && !text.contains("sk-proj-"),
+            "{text}"
+        );
         (out.status.success(), text)
     }
 }
@@ -788,7 +809,7 @@ impl Folder {
 fn claude_reads_documents_after_the_user_agrees() {
     let f = Folder::new("claude");
     f.file("gym.txt", GYM);
-    let (port, requests) = claude(vec![("GYM", 200, gym_form().to_string())]);
+    let (port, requests) = online(vec![("GYM", 200, gym_form().to_string())]);
     for answer in ["", "no", "y"] {
         let (ok, text) = f.claude(port, Some(KEY), answer, &[]);
         assert!(!ok && text.contains("Nothing was sent"), "{answer}: {text}");
@@ -840,7 +861,7 @@ fn claude_reads_documents_after_the_user_agrees() {
 fn a_problem_with_the_key_or_the_service_changes_nothing() {
     let f = Folder::new("claude-stop");
     f.file("a.txt", GYM);
-    let (port, _) = claude(vec![("GYM", 200, gym_form().to_string())]);
+    let (port, _) = online(vec![("GYM", 200, gym_form().to_string())]);
     assert!(f.claude(port, Some(KEY), "yes", &[]).0);
     let before = f.read("facts.json");
     f.file("b.txt", "SECOND. The guarantee ends on 31 May 2027.");
@@ -856,7 +877,7 @@ fn a_problem_with_the_key_or_the_service_changes_nothing() {
         (429, "rate_limit_error", "limit"),
         (529, "overloaded_error", "isn't available"),
     ] {
-        let (port, requests) = claude(vec![("SECOND", status, kind.into())]);
+        let (port, requests) = online(vec![("SECOND", status, kind.into())]);
         let (ok, text) = f.claude(port, Some(KEY), "yes", &[]);
         assert!(!ok && text.contains(why), "{status}: {text}");
         // Only a busy service is asked again.
@@ -868,7 +889,7 @@ fn a_problem_with_the_key_or_the_service_changes_nothing() {
     for (status, reply) in [(400, "invalid_request_error"), (200, "refusal"), (200, "{")] {
         let f = Folder::new("claude-one");
         f.file("a.txt", GYM).file("b.txt", "SECOND");
-        let (port, _) = claude(vec![
+        let (port, _) = online(vec![
             ("SECOND", status, reply.into()),
             ("GYM", 200, gym_form().to_string()),
         ]);
@@ -888,7 +909,7 @@ fn a_problem_with_the_key_or_the_service_changes_nothing() {
 fn claude_reads_photos_and_they_are_never_ready() {
     let f = Folder::new("claude-photo");
     std::fs::write(f.0.join("gym.png"), b"\x89PNG\r\n\x1a\nx").unwrap();
-    let (port, requests) = claude(vec![
+    let (port, requests) = online(vec![
         ("Copy all the text", 200, GYM.into()),
         ("GYM", 200, gym_form().to_string()),
     ]);
@@ -899,4 +920,84 @@ fn claude_reads_photos_and_they_are_never_ready() {
     );
     let sent = requests.lock().unwrap()[0]["messages"].to_string();
     assert!(sent.contains("image/png"), "{sent}");
+}
+
+#[test]
+fn openai_reads_documents_after_the_user_agrees() {
+    let f = Folder::new("openai");
+    f.file("gym.txt", GYM);
+    let (port, requests) = online(vec![("GYM", 200, gym_form().to_string())]);
+    let (ok, text) = f.online("openai", port, Some(OPENAI_KEY), "no", &[]);
+    assert!(!ok && text.contains("sent to OpenAI"), "{text}");
+    assert!(requests.lock().unwrap().is_empty());
+    // The keys of other programs are never used.
+    let (ok, text) = f.online("openai", port, None, "yes", &[]);
+    assert!(!ok && text.contains("no API key for OpenAI"), "{text}");
+
+    let (ok, text) = f.online("openai", port, Some(OPENAI_KEY), "yes", &[]);
+    assert!(ok && text.contains("cancel by 30 Dec 2026"), "{text}");
+    let sent = requests.lock().unwrap().remove(0);
+    assert_eq!(sent["model"], "gpt-6.2-sol");
+    assert_eq!(sent["store"], false, "it would keep the document");
+    assert_eq!(sent["reasoning"]["effort"], "medium");
+    assert!(sent.get("temperature").is_none() && sent.get("tools").is_none());
+    let format = &sent["text"]["format"];
+    assert_eq!(format["strict"], true);
+    let schema = format["schema"].to_string();
+    for no in ["\"format\"", "oneOf", "$ref", "$schema"] {
+        assert!(!schema.contains(no), "{no}: {schema}");
+    }
+    assert!(sent["input"].to_string().contains("60 days' notice"));
+}
+
+#[test]
+fn a_problem_with_openai_changes_nothing() {
+    let f = Folder::new("openai-stop");
+    f.file("b.txt", "SECOND");
+    let (ok, text) = f.online(
+        "openai",
+        online(vec![]).0,
+        Some(concat!("sk-", "proj-wrong")),
+        "yes",
+        &[],
+    );
+    assert!(!ok && text.contains("OpenAI doesn't accept"), "{text}");
+    for (status, code, why, tries) in [
+        // An empty account doesn't get better by asking again.
+        (429, "insufficient_quota", "no credit", 1),
+        (429, "credit_balance_exhausted", "no credit", 1),
+        (429, "project_spend_limit_exceeded", "spending limit", 1),
+        (429, "rate_limit_exceeded", "limit for this key", 4),
+        (503, "server_is_overloaded", "isn't available", 4),
+        (404, "model_not_found", "can't use this model", 1),
+    ] {
+        let (port, requests) = online(vec![("SECOND", status, code.into())]);
+        let (ok, text) = f.online("openai", port, Some(OPENAI_KEY), "yes", &[]);
+        assert!(!ok && text.contains(why), "{code}: {text}");
+        assert_eq!(requests.lock().unwrap().len(), tries, "{code}");
+        assert!(!f.0.join("facts.json").exists());
+    }
+}
+
+/// A refusal comes as the text of the reply. It mustn't count as the text in the photo.
+#[test]
+fn what_openai_refuses_is_a_question() {
+    let f = Folder::new("openai-refusal");
+    f.file("a.txt", GYM).file("b.txt", "SECOND");
+    std::fs::write(f.0.join("c.png"), b"\x89PNG\r\n\x1a\nx").unwrap();
+    let (port, requests) = online(vec![
+        ("Copy all the text", 200, "refusal".into()),
+        ("SECOND", 200, "refusal".into()),
+        ("GYM", 200, gym_form().to_string()),
+    ]);
+    let (ok, text) = f.online("openai", port, Some(OPENAI_KEY), "yes", &[]);
+    assert!(ok && text.contains("cancel by 30 Dec 2026"), "{text}");
+    assert_eq!(
+        text.matches("This document wasn't read").count(),
+        2,
+        "{text}"
+    );
+    let sent = requests.lock().unwrap();
+    assert_eq!(sent.len(), 3);
+    assert!(sent[2].to_string().contains("data:image/png;base64,"));
 }
