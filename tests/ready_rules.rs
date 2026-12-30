@@ -1268,3 +1268,274 @@ fn a_renewal_in_the_other_language_is_noticed() {
     let o = end_date(text, "2027-05-31", "This contract ends on 31 May 2027");
     assert_eq!(o.status, Status::Check, "{o:#?}");
 }
+
+/// Reports the first notice period in the text, with the whole text as the quote.
+fn notice(clause: &str, n: &str, unit: &str) -> Outcome {
+    term_and(
+        clause,
+        vec![
+            fact("notice_period", n, Some(unit), clause),
+            fact(
+                "notice_anchor",
+                "end_of_term",
+                None,
+                "before the end of the term",
+            ),
+        ],
+    )
+}
+
+#[test]
+fn an_end_that_is_not_certain_is_check() {
+    for text in [
+        "The contract ends at the earliest on 1 May 2027.",
+        "The contract ends no earlier than 1 May 2027.",
+        "The contract ends on 1 May 2027 at the latest.",
+        "The contract will probably end on 1 May 2027.",
+        "The contract is expected to end on 1 May 2027.",
+        "The contract could end on 1 May 2027.",
+        "The contract ends on or about 1 May 2027.",
+        "The contract runs at least until 1 May 2027.",
+        "Your contract ends on 1 May 2027 if you cancel today.",
+        "If you cancel today, your contract ends on 1 May 2027.",
+        "If you cancel by 1 April 2027, your contract ends on 1 May 2027.",
+        "The contract originally ended on 1 May 2027.",
+    ] {
+        let o = end_date(text, "2027-05-01", text.trim_end_matches('.'));
+        assert_ne!(o.status, Status::Ready, "{text}");
+        // A shorter quote can't hide it.
+        let o = end_date(text, "2027-05-01", "1 May 2027");
+        assert_ne!(o.status, Status::Ready, "{text}");
+    }
+}
+
+#[test]
+fn until_needs_words_about_the_contract() {
+    for text in [
+        "You may cancel the contract in writing until 1 May 2027.",
+        "The prices on this page are guaranteed until 1 May 2027.",
+        "The prices for new members are valid until 1 May 2027.",
+        "The swimming pool is closed until 1 May 2027.",
+        "The membership desk is closed until 1 May 2027.",
+        "Invoice period: 1 April 2027 to 1 May 2027",
+        "Invoice period from 1 April 2027 to 1 May 2027",
+        "The financial year ends on 1 May 2027.",
+        "The financial year of the company ends on 1 May 2027.",
+    ] {
+        let o = end_date(text, "2027-05-01", text.trim_end_matches('.'));
+        assert_ne!(o.status, Status::Ready, "{text}");
+    }
+    for text in [
+        "The contract runs until 1 May 2027.",
+        "The insurance is in force until 1 May 2027.",
+        "Your membership is valid until 1 May 2027.",
+        "The lease was signed on 20 April 2026 and lasts until 1 May 2027.",
+        "Insurance period from 2 May 2026 to 1 May 2027",
+        "The contract ends on 1 May 2027 and you get your deposit back if nothing is broken.",
+    ] {
+        let o = end_date(text, "2027-05-01", text.trim_end_matches('.'));
+        assert_eq!(o.status, Status::Ready, "{text}\n{o:#?}");
+    }
+}
+
+#[test]
+fn an_uncertain_date_still_speaks_against_another_one() {
+    let text =
+        "The policy expires on 28 February 2027.\n\nThe contract ends no earlier than 1 May 2027.";
+    let o = end_date(text, "2027-02-28", "expires on 28 February 2027");
+    assert_eq!(o.status, Status::Check, "{o:#?}");
+}
+
+#[test]
+fn a_start_that_is_not_certain_is_check() {
+    for (text, ready) in [
+        (
+            "The cover will probably begin on 1 May 2026 for a term of 12 months.",
+            false,
+        ),
+        (
+            "The cover begins at the earliest on 1 May 2026 for a term of 12 months.",
+            false,
+        ),
+        (
+            "The cover begins on 1 May 2026 if you have paid, for a term of 12 months.",
+            false,
+        ),
+        (
+            "The cover will begin on 1 May 2026 for a term of 12 months.",
+            true,
+        ),
+    ] {
+        let o = started(
+            text,
+            text.trim_end_matches('.'),
+            "12",
+            "for a term of 12 months",
+        );
+        assert_eq!(o.status == Status::Ready, ready, "{text}\n{o:#?}");
+    }
+}
+
+#[test]
+fn a_length_that_is_not_exact_is_check() {
+    for (length, ready) in [
+        ("a term of at least 12 months", false),
+        ("a term of up to 12 months", false),
+        ("a term of about 12 months", false),
+        ("a term of 12 months or longer", false),
+        ("a minimum term of 12 months", true),
+        ("a fixed term of 12 months", true),
+    ] {
+        let text = format!("The plan starts on 1 May 2026 for {length}.");
+        let o = started(&text, "The plan starts on 1 May 2026", "12", length);
+        assert_eq!(o.status == Status::Ready, ready, "{text}\n{o:#?}");
+    }
+}
+
+#[test]
+fn notice_in_special_cases_is_check() {
+    for (clause, n, unit) in [
+        (
+            "The landlord's notice period is 3 months before the end of the term.",
+            "3",
+            "months",
+        ),
+        (
+            "The notice period for the landlord is 3 months before the end of the term.",
+            "3",
+            "months",
+        ),
+        (
+            "Our notice period is 3 months before the end of the term.",
+            "3",
+            "months",
+        ),
+        (
+            "During probation the notice period is 2 weeks before the end of the term.",
+            "2",
+            "weeks",
+        ),
+        (
+            "After five years the notice period is 6 months before the end of the term.",
+            "5",
+            "years",
+        ),
+        (
+            "After five years the notice period is 6 months before the end of the term.",
+            "6",
+            "months",
+        ),
+        (
+            "After five years of membership, notice is 6 months before the end of the term.",
+            "5",
+            "years",
+        ),
+        (
+            "Notice depends on your plan, e.g. 30 days' notice before the end of the term.",
+            "30",
+            "days",
+        ),
+        (
+            "You must give up to 30 days' notice before the end of the term.",
+            "30",
+            "days",
+        ),
+    ] {
+        let o = notice(clause, n, unit);
+        assert_ne!(o.status, Status::Ready, "{clause} {n}");
+    }
+    for (clause, n, unit) in [
+        (
+            "Your notice period is 2 months before the end of the term.",
+            "2",
+            "months",
+        ),
+        (
+            "You must give not less than 2 months' notice before the end of the term.",
+            "2",
+            "months",
+        ),
+        (
+            "You must give at least 2 months' notice before the end of the term.",
+            "2",
+            "months",
+        ),
+        (
+            "The contract can be ended after 2 months' written notice before the end of the term.",
+            "2",
+            "months",
+        ),
+        (
+            "3. 60 days' notice before the end of the term.",
+            "60",
+            "days",
+        ),
+        (
+            "You must give a month's notice before the end of the term.",
+            "1",
+            "months",
+        ),
+    ] {
+        let o = notice(clause, n, unit);
+        assert_eq!(o.status, Status::Ready, "{clause}\n{o:#?}");
+    }
+}
+
+#[test]
+fn an_unreported_notice_period_is_noticed_in_every_form() {
+    for clause in [
+        "3. 60 days' notice",
+        "You must give a month's notice.",
+        "After 60 days' notice is given, the contract ends.",
+        "After five years notice is 6 months.",
+        "60 days' notice must be given.",
+        "During probation the notice period is 2 weeks.",
+        "After five years the notice period is 6 months.",
+        "Notice depends on your plan, e.g. 30 days' notice.",
+    ] {
+        let o = term_and(clause, vec![]);
+        assert_eq!(o.status, Status::Check, "{clause}");
+    }
+    for clause in [
+        "Prices rise once a month.",
+        "The landlord's notice period is 3 months.",
+        "Refunds are paid within 14 days.",
+        "You will be given 60 days' notice of price changes.",
+        "The member is given 60 days' notice.",
+    ] {
+        let o = term_and(clause, vec![]);
+        assert_eq!(o.status, Status::Ready, "{clause}\n{o:#?}");
+    }
+}
+
+#[test]
+fn a_renewal_that_you_have_to_stop_is_noticed() {
+    for more in [
+        "It will not renew if you give 60 days' notice.",
+        "The membership won't renew once you cancel.",
+        "If you do not want your membership to renew, you must tell us.",
+        "If you don't wish to renew, write to us.",
+        "To stop the renewal, write to us.",
+    ] {
+        let o = term_and(more, vec![]);
+        assert!(renewal_note(&o), "{more}: {o:?}");
+        assert_eq!(o.status, Status::Check, "{more}");
+    }
+    for quote in [
+        "It will not renew if you give 60 days' notice",
+        "It will not renew",
+    ] {
+        let o = term_and(
+            "It will not renew if you give 60 days' notice.",
+            vec![fact("auto_renews", "false", None, quote)],
+        );
+        assert_eq!(o.status, Status::Check, "{quote}: {o:?}");
+    }
+    for more in [
+        "If you want to renew, ask us.",
+        "It does not renew. If you move, tell us.",
+    ] {
+        let o = term_and(more, vec![]);
+        assert_eq!(o.status, Status::Ready, "{more}: {o:?}");
+    }
+}

@@ -35,6 +35,9 @@ pub struct FoundDate {
     pub options: Vec<Date>,
     /// None if the words around it don't settle what it is.
     pub class: Option<DateClass>,
+    /// False if the words leave a doubt, such as "at the earliest". It can't confirm a
+    /// fact then, but it still speaks against another one.
+    pub clear: bool,
     pub cue: Range<usize>,
 }
 
@@ -55,6 +58,8 @@ pub struct FoundPeriod {
     pub span: Range<usize>,
     pub period: Period,
     pub class: Option<PeriodClass>,
+    /// As for a date.
+    pub clear: bool,
     pub cue: Range<usize>,
     pub since: Since,
 }

@@ -306,6 +306,7 @@ fn supports(
                 return missing();
             };
             if f.class == class
+                && f.clear
                 && inside(span, &f.cue)
                 && inside_quote.iter().all(|f| f.class.is_some())
             {
@@ -324,7 +325,7 @@ fn supports(
             if hits.peek().is_none() {
                 return missing();
             }
-            if hits.any(|f| f.class == period_class(t) && inside(span, &f.cue)) {
+            if hits.any(|f| f.class == period_class(t) && f.clear && inside(span, &f.cue)) {
                 Verdict::Confirmed
             } else {
                 unclear()

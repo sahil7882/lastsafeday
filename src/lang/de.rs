@@ -614,6 +614,7 @@ pub fn analyze(text: &str) -> Analysis {
                 span: span.clone(),
                 options: options.clone(),
                 class,
+                clear: true,
                 cue,
             }
         })
@@ -633,6 +634,7 @@ pub fn analyze(text: &str) -> Analysis {
                 span,
                 period,
                 class,
+                clear: true,
                 cue,
             }
         })
