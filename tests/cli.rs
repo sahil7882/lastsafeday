@@ -691,3 +691,158 @@ fn an_id_number_in_a_file_name_is_not_in_files_that_people_share() {
     f.check("2026-12-23");
     assert!(f.output("report.html").contains("policy-533380006.txt"));
 }
+
+/// A Word file. `body` is what is in <w:body>, and `parts` are more files in it.
+fn word_file(f: &Folder, name: &str, body: &str, parts: &[(&str, &str)]) {
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(f.0.join(name)).unwrap());
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let document = format!("<w:document><w:body>{body}</w:body></w:document>");
+    for (part, xml) in [("word/document.xml", document.as_str())]
+        .iter()
+        .chain(parts)
+    {
+        zip.start_file(*part, stored).unwrap();
+        zip.write_all(xml.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+const WORD_TERM: &str = "<w:p><w:r><w:t>The membership begins on 1 March 2026 for a term of 12 months.</w:t></w:r></w:p>";
+
+/// The result for a Word file with that sentence and more.
+fn word(more: &str, parts: &[(&str, &str)]) -> String {
+    let f = Folder::new("word-parts");
+    word_file(&f, "a.docx", &format!("{WORD_TERM}{more}"), parts);
+    f.facts(json!([{
+        "file": "a.docx", "kind": "contract", "title": "Gym", "language": "en",
+        "facts": [
+            {"obligation_id": "g", "type": "start_date", "value": "2026-03-01", "quote": "begins on 1 March 2026"},
+            {"obligation_id": "g", "type": "duration", "value": "12", "unit": "months", "quote": "a term of 12 months"}
+        ]
+    }]));
+    f.check("2026-12-10")
+}
+
+#[test]
+fn headers_and_footers_of_word_files_are_read() {
+    let rels = r#"<Relationships>
+        <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>
+        <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="/word/foot.xml"/>
+        <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="logo.png"/>
+        </Relationships>"#;
+    let calm = "<w:hdr><w:p><w:r><w:t>Riverside Gym</w:t></w:r></w:p></w:hdr>";
+    let renews =
+        "<w:ftr><w:p><w:r><w:t>The membership renews automatically.</w:t></w:r></w:p></w:ftr>";
+    let parts = [
+        ("word/_rels/document.xml.rels", rels),
+        ("word/header1.xml", calm),
+        ("word/foot.xml", renews),
+    ];
+    let section = |header: &str, footer: &str, more: &str| {
+        format!(
+            r#"<w:sectPr><w:headerReference w:type="{header}" r:id="rId1"/><w:footerReference w:type="{footer}" r:id="rId2"/>{more}</w:sectPr>"#
+        )
+    };
+    let text = word(&section("default", "default", ""), &parts);
+    assert!(
+        text.contains("CHECK") && text.contains("may renew by itself"),
+        "{text}"
+    );
+    let text = word(&section("default", "first", "<w:titlePg/>"), &parts);
+    assert!(text.contains("CHECK"), "{text}");
+    let even = (
+        "word/settings.xml",
+        "<w:settings><w:evenAndOddHeaders/></w:settings>",
+    );
+    let text = word(
+        &section("default", "even", ""),
+        &[&parts[..], &[even]].concat(),
+    );
+    assert!(text.contains("CHECK"), "{text}");
+
+    // Word doesn't show these.
+    for more in [
+        section("default", "first", ""),
+        section("default", "first", r#"<w:titlePg w:val="0"/>"#),
+        section("default", "even", ""),
+        String::new(),
+    ] {
+        let text = word(&more, &parts);
+        assert!(
+            text.contains("READY") && text.contains("28 Feb 2027"),
+            "{more}: {text}"
+        );
+    }
+    // A part that is missing is said.
+    let text = word(&section("default", "default", ""), &parts[..2]);
+    assert!(
+        text.contains("CHECK") && text.contains("couldn't read this file"),
+        "{text}"
+    );
+}
+
+#[test]
+fn hidden_text_in_word_files_is_not_trusted() {
+    let run = |props: &str, text: &str| {
+        format!("<w:p><w:r><w:rPr>{props}</w:rPr><w:t>{text}</w:t></w:r></w:p>")
+    };
+    let styles = r#"<w:styles>
+        <w:style w:type="character" w:styleId="Secret"><w:rPr><w:vanish/></w:rPr></w:style>
+        <w:style w:type="character" w:styleId="Child"><w:basedOn w:val="Secret"/><w:rPr><w:b/></w:rPr></w:style>
+        <w:style w:type="character" w:styleId="Shown"><w:basedOn w:val="Secret"/><w:rPr><w:vanish w:val="false"/></w:rPr></w:style>
+        <w:style w:type="paragraph" w:styleId="Loop"><w:basedOn w:val="Loop"/></w:style>
+        <w:style w:type="paragraph" w:styleId="Note"><w:pPr/><w:rPr><w:vanish w:val="1"/></w:rPr></w:style>
+        </w:styles>"#;
+    let parts = [("word/styles.xml", styles)];
+    let hidden = [
+        run("<w:vanish/>", "Ask at the desk."),
+        run(r#"<w:vanish w:val="true"></w:vanish>"#, "Ask at the desk."),
+        run(r#"<w:rStyle w:val="Secret"/>"#, "Ask at the desk."),
+        run(r#"<w:rStyle w:val="Child"/>"#, "Ask at the desk."),
+        r#"<w:p><w:pPr><w:pStyle w:val="Note"/></w:pPr><w:r><w:t>Ask at the desk.</w:t></w:r></w:p>"#.into(),
+        "<w:tbl><w:tr><w:trPr><w:hidden/></w:trPr><w:tc><w:p><w:r><w:t>Ask</w:t></w:r></w:p></w:tc></w:tr></w:tbl>".into(),
+    ];
+    for more in &hidden {
+        let text = word(more, &parts);
+        assert!(
+            text.contains("CHECK") && text.contains("a.docx has hidden text"),
+            "{more}: {text}"
+        );
+        assert!(!text.contains("Page 1"), "{text}");
+    }
+    let shown = [
+        run(r#"<w:vanish w:val="0"/>"#, "Ask at the desk."),
+        run(r#"<w:rStyle w:val="Shown"/>"#, "Ask at the desk."),
+        run(
+            r#"<w:rStyle w:val="Secret"/><w:vanish w:val="off"/>"#,
+            "Ask at the desk.",
+        ),
+        // Only spaces, only the end of a paragraph, how it was before a tracked change,
+        // and hidden on websites only.
+        run("<w:vanish/>", " "),
+        "<w:p><w:pPr><w:rPr><w:vanish/></w:rPr></w:pPr><w:r><w:t>Ask</w:t></w:r></w:p>".into(),
+        run(
+            "<w:rPrChange><w:rPr><w:vanish/></w:rPr></w:rPrChange>",
+            "Ask at the desk.",
+        ),
+        run("<w:webHidden/>", "3"),
+        r#"<w:p><w:pPr><w:pStyle w:val="Loop"/></w:pPr><w:r><w:t>Ask</w:t></w:r></w:p>"#.into(),
+        // The next words are visible again.
+        format!(
+            "{}<w:p><w:r><w:t>Ask</w:t></w:r></w:p>",
+            run("<w:vanish/>", "")
+        ),
+    ];
+    for more in &shown {
+        let text = word(more, &parts);
+        assert!(text.contains("READY"), "{more}: {text}");
+    }
+    // Text that was deleted isn't in the document at all.
+    let text = word(
+        &format!("<w:del>{}</w:del>", run("<w:vanish/>", "x")),
+        &parts,
+    );
+    assert!(text.contains("READY"), "{text}");
+}

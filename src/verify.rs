@@ -103,7 +103,11 @@ impl Checked {
                 name(&self.scanned)
             ));
         }
-        if !self.unsure.is_empty() {
+        if !self.unsure.is_empty() && !self.paged {
+            notes.push(format!(
+                "{file} has hidden text, which you don't see in Word. Compare the date with what you see."
+            ));
+        } else if !self.unsure.is_empty() {
             let have = if self.unsure.len() == 1 {
                 "has"
             } else {

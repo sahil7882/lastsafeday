@@ -22,6 +22,8 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
   results for the rest. To read all of them again, use `--replace`, or "Read everything again" in the page.
 - **Reminders to give notice:** for contracts that you can leave at the end of a month, quarter or year, the calendar file
   now has the last day to give notice, with reminders.
+- **Fixed wrong READY dates for Word files:** headers and footers are now read. If a file has hidden text, its results are
+  CHECK.
 - **Fixed deadlines that could disappear in a calendar:** some events in the calendar file shared an id, for example from
   documents in folders with long names, and a calendar app may keep only one of them. The ids are new, so if you imported the file
   before, delete those events first. Otherwise you see them twice.
