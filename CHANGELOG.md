@@ -26,6 +26,12 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
   show it.
 - **Fixed a wrong READY date for scans with a text layer:** many scanners add the text they recognized as invisible text,
   and it can have wrong digits. Results from such PDFs are now CHECK. So are PDFs with a picture that covers half a page.
+- **Fixed wrong READY dates for unclear wording:** these are now CHECK, for example:
+  - "ends no earlier than 1 May", "ends on 1 May if you cancel today" and "at least 24 months"
+  - dates of something else, such as "prices are guaranteed until 1 May" or the last day to cancel
+  - notice periods that aren't yours or only apply sometimes, such as "the landlord's notice period" or "during probation"
+  - "It will not renew if you give notice", which was taken for a contract that never renews
+  - notice periods that the AI didn't report, in forms such as "a month's notice"
 
 ## 0.1.1
 

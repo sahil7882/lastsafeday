@@ -14,7 +14,7 @@ pub static ENGLISH: Language = Language {
         "the", "and", "of", "to", "is", "you", "for", "with", "by", "this", "your", "not", "be",
         "on", "or", "from", "it", "will",
     ],
-    goes_on: |_| false,
+    goes_on: |before| GOES_ON.is_match(before),
     changes_another: |text| CHANGE.is_match(text),
     analyze,
     auto_renews,
@@ -36,6 +36,7 @@ macro_rules! re {
 const MONTH: &str = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
 const NUMBER: &str = r"(\d{1,3}|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)";
 
+re!(GOES_ON, r"\b(?:e\.\s?g|i\.\s?e|approx|incl|mr|mrs|ms|dr)$");
 re!(
     DAY_FIRST,
     r"\b(\d{1,2})(?:st|nd|rd|th)?[\s-]+(?:day of |of )?",
@@ -64,6 +65,22 @@ re!(
 );
 re!(NEGATION, r"\b(?:not|never|no|without|cannot)\b|n't\b");
 re!(EXAMPLE, r"\b(?:for example|for instance|e\.g\.|such as)");
+// Not the date itself, or not of this contract.
+re!(
+    NOT_EXACTLY,
+    r"\b(?:at the (?:earliest|latest)|(?:no|not) (?:earlier|sooner|later) than|not (?:before|until)|at least|expected|probably|likely|presumably|provisional\w*|estimated|originally|(?:would|could|might|may|should)(?: \w+)? (?:begin|commence|start|end|expire|run|last)|(?:financial|fiscal|tax|accounting|school|academic) year)\b|\b(?:about|around|approximately|approx\.|roughly|circa|on or (?:before|after))\s*$"
+);
+re!(
+    CONDITION,
+    r"\b(?:if|unless|provided|should you|as long as|in case|in the event)\b"
+);
+re!(
+    IF_AFTER,
+    r"^\W*(?:only )?(?:if|unless|provided|subject to)\b"
+);
+re!(AND, r"\b(?:and|but)\b");
+re!(WEAK_END, r"(?i)^(?:until|through)$");
+re!(CLOSED, r"\b(?:closed|open|shut)\b");
 re!(TRIAL, r"\btrial\b");
 re!(WEAK_FROM, r"\bfrom(?: the)?\s*$");
 re!(
@@ -72,7 +89,7 @@ re!(
 );
 re!(
     TERM_WORDS,
-    r"\b(?:term|warranty|guarantee|lasts?|runs?|valid|membership|cover\w*|contract|policy)\b"
+    r"\b(?:term|warranty|guarantee|lasts?|runs?|valid|membership|cover\w*|contract|policy|agreement|subscription|insur\w*|tenancy|lease|licen[cs]e|passport|visa)\b"
 );
 re!(WEAK_TO, r"^\W*(?:up )?(?:to|-)(?: and including)?\s*$");
 
@@ -107,9 +124,44 @@ re!(
     BAD_BEFORE,
     r"(?:",
     NUMBER,
-    r"\s*(?:or|to|and|-)|hundred(?: and)?|half|[\d][./,])\s*$"
+    r"\s*(?:or|to|and|-)\s*|hundred(?: and)?\s*|half\s*|\d[./]|\d,\s*)$"
 );
 re!(A_BEFORE, r"\b(?:of|for|lasts)\s*$");
+// "A month's notice", but not "after five years the notice period is".
+re!(
+    DIRECT_NOTICE,
+    r"^'?s?'?\s*(?:(?:prior|advance|written|clear|full|formal|previous|calendar) (?:and )?)*(?:notice\b|before\b|prior to\b)"
+);
+re!(
+    AFTER_IT,
+    r"\b(?:after|within|during|for the first|in the first)(?: the first)?\s*$"
+);
+re!(
+    ABOUT_BEFORE,
+    r"\b(?:up to|at most|about|around|approximately|approx\.|roughly|circa|(?:no|not) more than|more than|less than|over|under|nearly|almost)\s+(?:a |an |the |another |further )*$"
+);
+re!(
+    AT_LEAST_BEFORE,
+    r"\b(?:at least|(?:no|not) less than)\s+(?:a |an |the |another |further )*$"
+);
+re!(
+    ABOUT_AFTER,
+    r"^\s*(?:or (?:more|longer|less|so)|at (?:least|(?:the )?most))\b"
+);
+re!(
+    SPECIAL_CASE,
+    r"\bprobation\w*|\btrial\b|\bif you (?:move|relocate)\b|\bfor the first\b|\bafter (?:\w+[ -]){1,3}(?:months?|years?)(?: of \w+)?,? (?:the|your|this|its|it|notice|you)\b"
+);
+re!(
+    THEIR_NOTICE,
+    r"\b(?:our|(?:the )?(?:club|company|provider|landlord|insurer|supplier|seller|lender|employer|operator)(?:'s|s'?)?'?) (?:\w+ )?notice\b|\bnotice (?:period )?(?:for|by|from) (?:us|(?:the )?(?:club|company|provider|landlord|insurer|supplier|seller|lender|employer|operator))\b"
+);
+// "Notice must be given" doesn't say by whom.
+re!(GIVEN, r"\bgiven\b");
+re!(
+    YOURS_TOO,
+    r"\b(?:either|both|each|you|your|member|tenant|customer|policyholder|subscriber|employee|buyer)s?\b"
+);
 re!(NOTICE_AFTER, r"^'?s?'?\W*(?:\w+\W+){0,3}notice\b");
 re!(BEFORE_AFTER, r"^'?s?'?\W*(?:before|prior to|in advance)\b");
 re!(CANCEL_WORDS, r"\b(?:notice|cancel\w*|terminat\w*|notify)\b");
@@ -135,7 +187,7 @@ re!(
 );
 re!(
     NOTICE_TO_YOU,
-    r"\b(?:entitled to|receive|given|gives? (?:you|the \w+))\b|\bnotice of (?:\w+ ){0,3}(?:changes?|increases?|prices?|fees?|works?|visits?)\b"
+    r"\b(?:entitled to|receive|(?:you|(?:member|tenant|customer|policyholder|subscriber|employee|buyer)s?) (?:\w+ ){1,2}given|gives? (?:you|the \w+))\b|\bnotice of (?:\w+ ){0,3}(?:changes?|increases?|prices?|fees?|works?|visits?)\b"
 );
 
 re!(
@@ -151,6 +203,15 @@ re!(
     r"\b(?:may|can|could|option\w*|request|agree(?:s|d)?|by (?:mutual )?agreement)\b"
 );
 
+// "It will not renew if you give notice" means that it does renew.
+re!(
+    RENEWS_UNLESS,
+    r"\b(?:if|unless|provided|should you|(?:when|once|after|until) you|want|wish\w*)\b"
+);
+re!(
+    RENEWAL_UNWANTED,
+    r"(?:\bnot|n't) (?:\w+ )?(?:want|wish|intend|like)\b|\b(?:stop|prevent|avoid|decline|turn off|switch off|opt out of)\b"
+);
 // For finding a renewal that nobody reported.
 re!(
     RENEWAL_WORD,
@@ -289,7 +350,7 @@ fn find_dates(text: &str) -> Vec<(Range<usize>, Vec<Date>)> {
 }
 
 fn sentence(text: &str, span: &Range<usize>) -> Range<usize> {
-    super::sentence(text, span, |_| false)
+    super::sentence(text, span, |before| GOES_ON.is_match(before))
 }
 
 fn negated(text: &str, from: usize, cue: usize) -> bool {
@@ -330,7 +391,7 @@ fn classify_date(
     span: &Range<usize>,
     prev: Option<&Range<usize>>,
     next: Option<&Range<usize>>,
-) -> Option<(DateClass, Range<usize>)> {
+) -> Option<(DateClass, Range<usize>, bool)> {
     let s = sentence(text, span);
     let whole = &text[s.clone()];
     if EXAMPLE.is_match(whole) {
@@ -374,18 +435,36 @@ fn classify_date(
         DateClass::Start if TRIAL.is_match(whole) => DateClass::Other,
         class => class,
     };
-    Some((class, cue))
+    let (front, back) = (&text[from..span.start], &text[span.end..to]);
+    // "It ends on 1 May and renews if" isn't a condition for the end.
+    let back = AND.find(back).map_or(back, |m| &back[..m.start()]);
+    let unsure = match class {
+        DateClass::Start => IF_AFTER.is_match(back),
+        DateClass::End => {
+            CONDITION.is_match(&text[s.start..span.start])
+                || CONDITION.is_match(back)
+                || (WEAK_END.is_match(&text[cue.clone()]) || cue == *span)
+                    && (!TERM_WORDS.is_match(whole)
+                        || CLOSED.is_match(front)
+                        || before.iter().any(|(_, c)| *c == DateClass::Other))
+        }
+        _ => false,
+    };
+    let exact = !NOT_EXACTLY.is_match(front) && !NOT_EXACTLY.is_match(back);
+    Some((class, cue, exact && !unsure))
 }
 
-fn classify_period(text: &str, span: &Range<usize>) -> Option<(PeriodClass, Range<usize>)> {
+fn classify_period(text: &str, span: &Range<usize>) -> Option<(PeriodClass, Range<usize>, bool)> {
     let s = sentence(text, span);
     let whole = &text[s.clone()];
-    if EXAMPLE.is_match(whole) {
-        return None;
-    }
+    let front = &text[s.start..span.start];
     let after = &text[span.end..s.end];
     let following = |re: &Regex| re.find(after).map(|m| span.start..span.end + m.end());
-    let (class, cue) = if let Some(cue) = following(&NOTICE_AFTER) {
+    let (class, cue) = if let Some(m) = AFTER_IT.find(front)
+        && !DIRECT_NOTICE.is_match(after)
+    {
+        (PeriodClass::Other, s.start + m.start()..span.end)
+    } else if let Some(cue) = following(&NOTICE_AFTER) {
         (PeriodClass::Notice, cue)
     } else if let Some(cue) = following(&BEFORE_AFTER) {
         let notice = CANCEL_WORDS.is_match(whole);
@@ -424,14 +503,25 @@ fn classify_period(text: &str, span: &Range<usize>) -> Option<(PeriodClass, Rang
         }
         (class, cue)
     };
-    let theirs = (OTHER_PARTY.is_match(whole) && !YOUR_SIDE.is_match(whole))
+    let theirs = THEIR_NOTICE.is_match(whole) && !YOURS_TOO.is_match(whole)
+        || (OTHER_PARTY.is_match(whole) && !YOUR_SIDE.is_match(whole))
         || NOTICE_TO_YOU.is_match(whole);
     let class = match class {
         PeriodClass::Notice if theirs => PeriodClass::Other,
         PeriodClass::Duration if TRIAL.is_match(whole) => PeriodClass::Other,
         class => class,
     };
-    Some((class, cue))
+    let at_least = AT_LEAST_BEFORE.is_match(front);
+    let about = ABOUT_BEFORE.is_match(front) && !at_least || ABOUT_AFTER.is_match(after);
+    let unsure = match class {
+        // "At least 60 days' notice" does mean 60 days.
+        PeriodClass::Notice => [&*SPECIAL_CASE, &*THEIR_NOTICE, &*GIVEN]
+            .iter()
+            .any(|re| re.is_match(whole)),
+        PeriodClass::Duration | PeriodClass::Renewal => at_least,
+        PeriodClass::Other => false,
+    };
+    Some((class, cue, !about && !unsure && !EXAMPLE.is_match(whole)))
 }
 
 fn find_periods(text: &str) -> Vec<(Range<usize>, Period)> {
@@ -441,7 +531,8 @@ fn find_periods(text: &str) -> Vec<(Range<usize>, Period)> {
             let span = c.get_match().range();
             let before = &text[..span.start];
             let n = if c.get(3).is_some() {
-                A_BEFORE.is_match(before).then_some(1)?
+                let one = A_BEFORE.is_match(before) || DIRECT_NOTICE.is_match(&text[span.end..]);
+                one.then_some(1)?
             } else {
                 let n = number(&c[1])?;
                 // "twelve (10) months" contradicts itself.
@@ -507,11 +598,14 @@ pub fn analyze(text: &str) -> Analysis {
         .map(|(i, (span, options))| {
             let prev = i.checked_sub(1).map(|p| &found[p].0);
             let got = classify_date(text, span, prev, found.get(i + 1).map(|n| &n.0));
-            let (class, cue) = got.map_or((None, span.clone()), |(c, r)| (Some(c), r));
+            let (class, cue, clear) = got.map_or((None, span.clone(), false), |(c, r, clear)| {
+                (Some(c), r, clear)
+            });
             FoundDate {
                 span: span.clone(),
                 options: options.clone(),
                 class,
+                clear,
                 cue,
             }
         })
@@ -521,7 +615,9 @@ pub fn analyze(text: &str) -> Analysis {
         .into_iter()
         .map(|(span, period)| {
             let got = classify_period(text, &span);
-            let (class, cue) = got.map_or((None, span.clone()), |(c, r)| (Some(c), r));
+            let (class, cue, clear) = got.map_or((None, span.clone(), false), |(c, r, clear)| {
+                (Some(c), r, clear)
+            });
             FoundPeriod {
                 since: if starts_with_event {
                     Since::SomethingElse
@@ -531,6 +627,7 @@ pub fn analyze(text: &str) -> Analysis {
                 span,
                 period,
                 class,
+                clear,
                 cue,
             }
         })
@@ -545,7 +642,8 @@ pub fn analyze(text: &str) -> Analysis {
 fn auto_renews(text: &str) -> Option<bool> {
     let m = RENEWS.find(text)?;
     if negated(text, 0, m.start()) {
-        return Some(false);
+        let whole = &text[sentence(text, &m.range())];
+        return (!RENEWS_UNLESS.is_match(whole)).then_some(false);
     }
     (RENEWS_ITSELF.is_match(text) && !RENEWS_MAYBE.is_match(text)).then_some(true)
 }
@@ -555,7 +653,14 @@ fn may_renew(text: &str) -> bool {
     let words = RENEWAL_WORD.find_iter(text).map(|m| (m, false));
     said.chain(words).any(|(m, clear)| {
         let s = sentence(text, &m.range());
-        !negated(text, s.start, m.start()) && (clear || RENEWAL_BY_ITSELF.is_match(&text[s]))
+        let whole = &text[s.clone()];
+        if RENEWAL_UNWANTED.is_match(whole) {
+            return true;
+        }
+        if negated(text, s.start, m.start()) {
+            return RENEWS_UNLESS.is_match(whole);
+        }
+        clear || RENEWAL_BY_ITSELF.is_match(whole)
     })
 }
 
@@ -597,8 +702,8 @@ fn anchor_is_for_notice(text: &str, part: &Range<usize>) -> bool {
 fn length_from(text: &str) -> Option<(Period, DateClass)> {
     let text = text.trim();
     let [(span, period)] = find_periods(text).try_into().ok()?;
-    let (class, _) = classify_period(text, &span)?;
-    if class != PeriodClass::Duration || NOT_FIXED.is_match(text) {
+    let (class, _, clear) = classify_period(text, &span)?;
+    if class != PeriodClass::Duration || !clear || NOT_FIXED.is_match(text) {
         return None;
     }
     let from = COUNTED_FROM.captures(&text[span.end..])?;
@@ -672,7 +777,9 @@ mod tests {
         for (t, n, unit) in [
             ("sixty days' notice", 60, Unit::Days),
             ("notice of 3 weeks", 3, Unit::Weeks),
-            ("a fortnight's notice", 0, Unit::Weeks),
+            ("a fortnight's notice", 2, Unit::Weeks),
+            ("a month's notice", 1, Unit::Months),
+            ("3. 60 days' notice", 60, Unit::Days),
             (
                 "ten working days' prior written notice",
                 10,
@@ -680,8 +787,8 @@ mod tests {
             ),
             ("cancel 30 days before it renews", 30, Unit::Days),
         ] {
-            let want = (n > 0).then(|| (Period::new(n, unit), Some(PeriodClass::Notice)));
-            assert_eq!(periods(t), want.into_iter().collect::<Vec<_>>(), "{t}");
+            let want = (Period::new(n, unit), Some(PeriodClass::Notice));
+            assert_eq!(periods(t), [want], "{t}");
         }
     }
 
@@ -690,6 +797,7 @@ mod tests {
         for t in [
             "a term of twelve (10) months",
             "a term of 1.5 years",
+            "a term of 1, 2 years",
             "a term of 6 to 12 months",
             "a term of 6-12 months",
             "a term of one hundred and eighty days",
