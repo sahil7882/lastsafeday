@@ -32,8 +32,8 @@ pub struct Source {
     pub paged: bool,
     /// The pages of a PDF, from 0, that are pictures. Their text is missing in `content`.
     pub scanned: Vec<usize>,
-    /// The pages of a PDF, from 0, whose text may differ from what a person sees
-    /// there, such as the text that a scanner adds behind its picture.
+    /// The pages, from 0, whose text may differ from what a person sees there, such as
+    /// the text that a scanner adds behind its picture. A Word file with hidden text has 0.
     pub unsure: Vec<usize>,
 }
 
@@ -123,10 +123,19 @@ pub fn read(folder: &Path, file: &str) -> Source {
                 unsure,
             }
         }
-        "docx" => single(guarded(|| {
-            let file = std::fs::File::open(&real).map_err(|e| e.to_string())?;
-            crate::docx::text(std::io::BufReader::new(file)).map(|t| Content::Text(vec![t]))
-        })),
+        "docx" => {
+            let mut hidden = false;
+            let content = guarded(|| {
+                let file = std::fs::File::open(&real).map_err(|e| e.to_string())?;
+                let word = crate::docx::read(std::io::BufReader::new(file))?;
+                hidden = word.hidden;
+                Ok(Content::Text(vec![word.text]))
+            });
+            Source {
+                unsure: if hidden { vec![0] } else { vec![] },
+                ..single(content)
+            }
+        }
         "txt" | "md" => single(match std::fs::read(&real) {
             Ok(b) => String::from_utf8(b).map_or_else(
                 |_| Content::Unreadable("it isn't UTF-8 text".into()),
