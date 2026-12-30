@@ -446,7 +446,13 @@ impl Calculator<'_> {
         };
 
         // Rule 5: every fact used has to pass.
-        d.used.dedup();
+        // Two possible ends can both need the length.
+        let mut seen = Vec::new();
+        d.used.retain(|t| {
+            let new = !seen.contains(t);
+            seen.push(*t);
+            new
+        });
         let used: Vec<&Used> = d.used.iter().filter_map(|t| self.fact(*t)).collect();
         for (i, f) in &used {
             match &f.verdict {

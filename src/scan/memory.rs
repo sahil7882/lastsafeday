@@ -9,7 +9,9 @@ use crate::{folder, store};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
 const FILE: &str = "read.json";
@@ -51,8 +53,9 @@ pub(super) struct Mark {
 }
 
 impl Mark {
-    /// Empty if the file can't be opened. That is never the same as another one.
-    fn new(path: &Path, before: Option<&Mark>) -> Self {
+    /// The hash is empty if the file can't be opened, or if `needed` says that nothing
+    /// depends on it. That is never the same as another one.
+    fn new(path: &Path, before: Option<&Mark>, needed: impl Fn(u64) -> bool) -> Self {
         let Ok(m) = std::fs::metadata(path) else {
             return Self::default();
         };
@@ -66,6 +69,7 @@ impl Mark {
         };
         mark.hash = match before {
             Some(b) if b.size == mark.size && b.time == mark.time && b.time > 0 => b.hash.clone(),
+            _ if !needed(mark.size) => String::new(),
             _ => std::fs::read(path).map_or_else(|_| String::new(), |b| hash(&b)),
         };
         mark
@@ -73,7 +77,7 @@ impl Mark {
 
     /// Whether the file is still what it was when it was listed.
     pub(super) fn still(&self, path: &Path) -> bool {
-        self.hash == Mark::new(path, None).hash
+        self.hash == Mark::new(path, None, |_| true).hash
     }
 
     fn same(&self, other: &Mark) -> bool {
@@ -141,14 +145,28 @@ impl Plan {
     }
 }
 
-/// Compares the documents with those that were read. `quick` trusts the size and
-/// the time of a file, which is enough to show a number. `everything` forgets
-/// what was read.
+/// How closely to look at the files. Reading all of them can take many seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Look {
+    /// Reads every file, to know for sure what is in it.
+    Whole,
+    /// Trusts the size and the time of a file that it has seen before. Enough to show
+    /// a list.
+    Quick,
+    /// Reads a file only if it can be the same as one that was read, because it has
+    /// the same size. Enough to count them.
+    Count,
+}
+
+/// The files that this program has looked at since it started.
+static SEEN: Mutex<BTreeMap<PathBuf, Mark>> = Mutex::new(BTreeMap::new());
+
+/// Compares the documents with those that were read. `everything` forgets what was read.
 pub(super) fn plan(
     folder: &Path,
     (files, others): (Vec<String>, Vec<String>),
     everything: bool,
-    quick: bool,
+    look: Look,
 ) -> Plan {
     let memory = load(folder).filter(|_| !everything);
     let known = memory.is_some();
@@ -157,8 +175,19 @@ pub(super) fn plan(
         .into_iter()
         .map(|name| {
             let before = memory.iter().find(|k| k.document.file == name);
-            let trust = before.filter(|_| quick).map(|k| &k.mark);
-            let mark = Mark::new(&folder.join(&name), trust);
+            let path = folder.join(&name);
+            let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+            let trust = match look {
+                Look::Whole => None,
+                Look::Quick | Look::Count => seen.get(&path).or(before.map(|k| &k.mark)),
+            };
+            let size_is_known = |size| memory.iter().any(|k| k.mark.size == size);
+            let needed = |size| look != Look::Count || size_is_known(size);
+            let mark = Mark::new(&path, trust, needed);
+            if !mark.hash.is_empty() {
+                seen.insert(path, mark.clone());
+            }
+            drop(seen);
             // The type of a file decides how it is read.
             let kind = |n: &str| Path::new(n).extension().map(std::ffi::OsStr::to_owned);
             let same = |k: &&Known| {

@@ -1670,3 +1670,32 @@ fn an_end_date_of_another_contract_or_an_old_one_does_not_count() {
         "{o:#?}"
     );
 }
+
+#[test]
+fn every_fact_is_shown_once() {
+    let text = "Purchased on 1 May 2026. The plan starts on 1 May 2026 for a term of 12 months.";
+    let o = one(
+        vec![doc(
+            "a.txt",
+            vec![
+                fact(
+                    "purchase_date",
+                    "2026-05-01",
+                    None,
+                    "Purchased on 1 May 2026",
+                ),
+                fact(
+                    "start_date",
+                    "2026-05-01",
+                    None,
+                    "The plan starts on 1 May 2026",
+                ),
+                fact("duration", "12", Some("months"), "a term of 12 months"),
+            ],
+        )],
+        &[("a.txt", text)],
+    );
+    let labels: Vec<_> = o.evidence.iter().map(|e| e.label).collect();
+    assert_eq!(labels.len(), 3, "{labels:?}");
+    assert_eq!(labels[0], "length", "{labels:?}");
+}
