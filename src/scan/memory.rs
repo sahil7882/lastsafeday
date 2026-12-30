@@ -216,6 +216,5 @@ pub(super) fn save(
     };
     let path = store::path(folder, FILE);
     std::fs::create_dir_all(folder.join("lastsafeday"))?;
-    std::fs::write(path, serde_json::to_string(&memory)?)?;
-    Ok(())
+    store::replace(&path, &serde_json::to_string(&memory)?)
 }

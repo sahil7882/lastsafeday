@@ -3,7 +3,7 @@
 use crate::answers::Answer;
 use crate::check::{self, Outcome};
 use crate::facts::FactsFile;
-use crate::{added, read, redact};
+use crate::{added, read, redact, store};
 use anyhow::{Context, Result};
 use jiff::civil::Date;
 use std::path::{Path, PathBuf};
@@ -33,8 +33,7 @@ pub fn checked_path(folder: &Path) -> PathBuf {
 }
 
 pub fn save_facts(path: &Path, facts: &FactsFile) -> Result<()> {
-    std::fs::write(path, serde_json::to_string_pretty(facts)?)
-        .with_context(|| format!("can't write {}", path.display()))
+    store::replace(path, &serde_json::to_string_pretty(facts)?)
 }
 
 /// The results for the documents and the dates added by hand, soonest first.

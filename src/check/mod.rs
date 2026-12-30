@@ -6,6 +6,7 @@ mod group;
 use crate::answers::Answer;
 use crate::dates::Reminder;
 use crate::facts::{Document, FactType, FactsFile};
+use crate::output::plain;
 use crate::read::Source;
 use crate::redact;
 use crate::verify::Checked;
@@ -202,7 +203,7 @@ fn empty(d: &Document, private: bool, notes: Vec<String>) -> Outcome {
         id: hide(&d.file),
         file: d.file.clone(),
         private,
-        title: hide(&d.title),
+        title: plain(&hide(&d.title)),
         part: None,
         other_party: None,
         status: Status::Answer,

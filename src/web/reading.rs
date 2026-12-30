@@ -8,7 +8,7 @@ use super::view::{self, Top};
 use crate::ai::Service;
 use crate::facts::FactsFile;
 use crate::scan::{Plan, State as FileState};
-use crate::{ai, folder, scan};
+use crate::{ai, folder, scan, store};
 use anyhow::{Context, Result, ensure};
 use askama::Template;
 use serde::{Deserialize, Serialize};
@@ -276,7 +276,8 @@ fn read(app: &App, plan: &Plan, online: Option<String>) -> Result<bool> {
     if path.exists() {
         let own = app.folder().join("lastsafeday");
         std::fs::create_dir_all(&own)?;
-        std::fs::copy(&path, own.join(BEFORE)).context("can't keep a copy of the old facts")?;
+        let old = std::fs::read_to_string(&path).context("can't keep a copy of the old facts")?;
+        store::replace(&own.join(BEFORE), &old)?;
     }
     new.save(&app.folder())?;
     app.refresh()?;

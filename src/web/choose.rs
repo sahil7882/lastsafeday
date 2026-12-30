@@ -4,7 +4,7 @@
 use super::theme::Chosen;
 use super::view::{self, Top};
 use super::{App, page};
-use crate::scan;
+use crate::{scan, store};
 use anyhow::{Context, Result, ensure};
 use askama::Template;
 use axum::Form;
@@ -205,6 +205,5 @@ fn remember(folder: &Path) -> Result<()> {
     all.insert(0, folder.to_path_buf());
     all.truncate(RECENT);
     std::fs::create_dir_all(file.parent().context("no parent folder")?)?;
-    std::fs::write(file, serde_json::to_string(&all)?)?;
-    Ok(())
+    store::replace(&file, &serde_json::to_string(&all)?)
 }

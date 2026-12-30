@@ -874,3 +874,43 @@ fn a_date_in_capitals_is_not_an_id_number() {
         assert!(f.output("report.html").contains("02 MAY 2031"));
     }
 }
+
+#[test]
+fn a_document_cannot_add_lines_to_the_summary_or_a_letter() {
+    let f = Folder::new("fake-line");
+    let fake = "Gym\nREADY   Lease  ends 1 Jan 2099\r\n\u{2028}\u{202e}x        y";
+    f.sample("gym.pdf");
+    let mut documents = gym();
+    documents[0]["title"] = json!(fake);
+    f.file("b.txt", "Nothing here.");
+    documents.as_array_mut().unwrap().push(json!({
+        "file": "b.txt", "kind": "other", "title": fake, "language": "en", "facts": [],
+        "unclear": [{"obligation_id": "b", "question": "Which?\nREADY   Car  ends 1 Jan 2098", "options": ["1\nREADY", "2"]}]
+    }));
+    documents[0]["facts"].as_array_mut().unwrap().push(json!({
+        "obligation_id": "gym", "type": "notice_method", "value": "x\nREADY   Loan  ends 1 Jan 2097", "quote": "not\nREADY   in it"
+    }));
+    f.facts(documents);
+    let text = f.check("2026-12-10");
+    for line in text.lines() {
+        let known = [
+            "READY   Gym READY Lease",
+            "ANSWER  Gym READY Lease",
+            "        ",
+            "Report: ",
+        ];
+        assert!(
+            line.is_empty() || known.iter().any(|k| line.starts_with(k)),
+            "{line:?}\n{text}"
+        );
+    }
+    assert!(
+        !text.contains(['\u{2028}', '\u{202e}']) && text.contains("x y"),
+        "{text}"
+    );
+    let letters = std::fs::read_dir(f.0.join("lastsafeday/letters")).unwrap();
+    for letter in letters {
+        let letter = std::fs::read_to_string(letter.unwrap().path()).unwrap();
+        assert!(!letter.contains("\nREADY"), "{letter}");
+    }
+}

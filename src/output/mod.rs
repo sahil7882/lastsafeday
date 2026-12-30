@@ -7,6 +7,7 @@ pub mod report;
 use crate::check::{About, Action, Outcome, Status};
 use crate::dates::show;
 use crate::facts::FactType;
+use crate::store;
 use anyhow::{Context, Result};
 use jiff::civil::Date;
 use std::path::{Path, PathBuf};
@@ -15,10 +16,7 @@ use std::path::{Path, PathBuf};
 pub fn write_all(folder: &Path, outcomes: &[Outcome], today: Date) -> Result<PathBuf> {
     let out = folder.join("lastsafeday");
     std::fs::create_dir_all(&out).with_context(|| format!("can't create {}", out.display()))?;
-    let save = |name: &str, text: String| {
-        let path = out.join(name);
-        std::fs::write(&path, text).with_context(|| format!("can't write {}", path.display()))
-    };
+    let save = |name: &str, text: String| store::replace(&out.join(name), &text);
     save("report.html", report::html(outcomes, today)?)?;
     save("deadlines.ics", calendar::ics(outcomes, today))?;
     for (name, text) in letters::letters(outcomes, today) {
@@ -26,8 +24,7 @@ pub fn write_all(folder: &Path, outcomes: &[Outcome], today: Date) -> Result<Pat
         std::fs::create_dir_all(out.join("letters"))?;
         // Never overwrite a letter the user may have edited.
         if !path.exists() {
-            std::fs::write(&path, text)
-                .with_context(|| format!("can't write {}", path.display()))?;
+            store::replace(&path, &text)?;
         }
     }
     Ok(out)
@@ -96,20 +93,28 @@ fn answer_command(o: &Outcome, all: &[Outcome], folder: &Path) -> Option<String>
         let plain = !folder.contains(['"', '$', '`', '%', '!']);
         command += &format!(" --folder \"{}\"", if plain { &folder } else { "FOLDER" });
     }
+    // Spaces stay, because a folder can have two in a row.
+    command.retain(|c| !c.is_control());
     Some(command)
 }
 
-/// Text from documents must not be able to control the terminal.
+/// Text from documents on one line. It must not be able to control the terminal, or to
+/// look like a line of ours.
 pub fn plain(s: &str) -> String {
-    s.chars()
-        .filter(|c| *c == '\n' || !c.is_control())
-        .collect()
+    /// They change the order in which text is shown.
+    const TURNS: [char; 12] = [
+        '\u{200e}', '\u{200f}', '\u{061c}', '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}',
+        '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
+    ];
+    let shown = |c: &char| c.is_whitespace() || !c.is_control() && !TURNS.contains(c);
+    let s: String = s.chars().filter(shown).collect();
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 pub fn summary(outcomes: &[Outcome], folder: &Path) -> String {
     let width = outcomes
         .iter()
-        .map(|o| o.full_title().chars().count())
+        .map(|o| plain(&o.full_title()).chars().count())
         .max()
         .unwrap_or(0)
         .min(40);
@@ -118,24 +123,28 @@ pub fn summary(outcomes: &[Outcome], folder: &Path) -> String {
         s += &format!(
             "{:<7} {:<width$}  {}\n",
             status_word(o.status),
-            o.full_title(),
-            headline(o)
+            plain(&o.full_title()),
+            plain(&headline(o))
         );
         if let Some(e) = o
             .evidence
             .first()
             .filter(|e| e.confirmed && o.status != Status::Answer)
         {
-            s += &format!("        {}: \"{}\"\n", place(&e.file, e.page), e.quote);
+            s += &format!(
+                "        {}: \"{}\"\n",
+                plain(&place(&e.file, e.page)),
+                plain(&e.quote)
+            );
         }
         for n in &o.notes {
-            s += &format!("        {n}\n");
+            s += &format!("        {}\n", plain(n));
         }
         if let Some(c) = answer_command(o, outcomes, folder) {
             s += &format!("        Answer with: {c}\n");
         }
     }
-    plain(&s)
+    s
 }
 
 /// Names a result in the calendar file and in the page's addresses. It stays the same
