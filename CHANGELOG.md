@@ -30,7 +30,8 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
   documents in folders with long names, and a calendar app may keep only one of them. The ids are new, so if you imported the file
   before, delete those events first. Otherwise you see them twice.
 - **Files are saved safely:** if the program is stopped while it saves, or the disk is full, your answers, reminders and results
-  stay as they were. Before, the file could be damaged, and every check failed until you repaired it.
+  stay as they were. Before, the file could be damaged, and every check failed until you repaired it. A document that you add in
+  the page is also saved completely or not at all.
 - **A document can't fake a line in the terminal:** a line break in its title could look like another result.
 - **Faster:** the start page no longer reads every new document each time it is shown, and renewals in business days are
   calculated at once.

@@ -2,12 +2,12 @@
 //! the name of a new one is never trusted.
 
 use super::App;
-use crate::scan;
+use crate::{scan, store};
 use anyhow::{Context, Result, bail, ensure};
 use axum::extract::multipart::Field;
 use axum::extract::{Multipart, State};
 use axum::response::Redirect;
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::{Arc, PoisonError};
 
@@ -117,20 +117,13 @@ fn add(folder: &Path, sent: &str, bytes: &[u8], room: usize) -> Result<Saved> {
             "the folder can't have more than {} documents",
             scan::MAX_FILES
         );
-        let mut new = std::fs::File::options();
-        // Fails if the file has come up in the meantime.
-        let mut file = match new.write(true).create_new(true).open(&path) {
-            Ok(file) => file,
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+        // Never half a document, because it could have half of the dates.
+        match store::create(folder, &name, bytes) {
+            Ok(()) => return Ok(Saved::As(name)),
+            // It has come up in the meantime.
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             Err(e) => bail!("it can't be saved in the folder: {e}"),
-        };
-        if let Err(e) = file.write_all(bytes) {
-            drop(file);
-            // Half a document could have half of the dates.
-            let _ = std::fs::remove_file(&path);
-            bail!("it can't be saved in the folder: {e}");
         }
-        return Ok(Saved::As(name));
     }
     bail!("there are too many files with this name")
 }

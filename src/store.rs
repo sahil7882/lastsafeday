@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 use serde::{Serialize, de::DeserializeOwned};
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -28,13 +28,15 @@ pub fn save<T: Serialize>(folder: &Path, name: &str, all: &[T]) -> Result<()> {
     replace(&p, &serde_json::to_string_pretty(all)?)
 }
 
+/// Tells apart files that are written at the same time.
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
 /// Writes a whole file, or changes nothing. The text goes into a new file first, which
 /// then takes the place of the old one. So a program that is stopped, or a full disk,
 /// never leaves half a file.
 pub fn replace(path: &Path, text: &str) -> Result<()> {
     /// Another program can have the file open for a moment, such as a virus scanner.
     const TRIES: u32 = 10;
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
     // A link stays, and what it leads to is replaced.
     let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let old = std::fs::metadata(&real).ok();
@@ -69,6 +71,57 @@ pub fn replace(path: &Path, text: &str) -> Result<()> {
         let _ = std::fs::remove_file(&new);
         anyhow::Error::new(e).context(format!("can't write {}", path.display()))
     })
+}
+
+/// Saves a new file in the folder, complete or not at all. Fails with `AlreadyExists` if
+/// there is one with this name.
+pub fn create(folder: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+    // Not next to the documents, so that half of one is never taken for a document.
+    let own = folder.join("lastsafeday");
+    std::fs::create_dir_all(&own)?;
+    remove_interrupted(&own);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    let new = own.join(format!("{UNFINISHED}{}-{number}", std::process::id()));
+    let path = folder.join(name);
+    let write = || {
+        let mut file = std::fs::File::create_new(&new)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        // A second name for the same file. Unlike a new name, it never replaces a file.
+        match std::fs::hard_link(&new, &path) {
+            Err(e) if e.kind() != ErrorKind::AlreadyExists => {
+                // Some drives, such as USB sticks, can't do that.
+                if path.symlink_metadata().is_ok() {
+                    return Err(ErrorKind::AlreadyExists.into());
+                }
+                std::fs::rename(&new, &path)
+            }
+            linked => linked,
+        }
+    };
+    let result = write();
+    let _ = std::fs::remove_file(&new);
+    result
+}
+
+const UNFINISHED: &str = "adding-";
+
+/// Documents that were being added when the program was stopped. Another program can
+/// be adding one right now, so only old ones.
+fn remove_interrupted(own: &Path) {
+    const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+    for entry in std::fs::read_dir(own).into_iter().flatten().flatten() {
+        let ours = entry.file_name().to_string_lossy().starts_with(UNFINISHED);
+        let time = entry.metadata().and_then(|m| m.modified()).ok();
+        if ours
+            && time
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > DAY)
+        {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -116,6 +169,60 @@ mod tests {
         let e = replace(&file, "new").unwrap_err().to_string();
         assert!(e.contains("can't write"), "{e}");
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_new_document_is_complete_as_soon_as_it_is_there() {
+        let folder = folder("create");
+        let bytes = vec![b'x'; 3_000_000];
+        let writer = {
+            let (folder, bytes) = (folder.clone(), bytes.clone());
+            std::thread::spawn(move || {
+                for i in 0..40 {
+                    create(&folder, &format!("{i}.txt"), &bytes).unwrap();
+                }
+            })
+        };
+        let mut seen = 0;
+        while seen < 40 {
+            let done = writer.is_finished();
+            match std::fs::metadata(folder.join(format!("{seen}.txt"))) {
+                Ok(m) => {
+                    assert_eq!(m.len(), 3_000_000, "{seen}.txt");
+                    seen += 1;
+                }
+                Err(_) => assert!(!done, "{seen}.txt is missing"),
+            }
+        }
+        writer.join().unwrap();
+        // Never in place of another one, and nothing is left behind.
+        let e = create(&folder, "1.txt", b"new").unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(folder.join("1.txt")).unwrap(), bytes);
+        assert!(create(&folder, "no/such/folder.txt", b"new").is_err());
+        let own = folder.join("lastsafeday");
+        assert_eq!(std::fs::read_dir(&own).unwrap().count(), 0);
+
+        // What an interrupted one left is removed the next day, and nothing else.
+        let old = std::time::SystemTime::now() - Duration::from_secs(2 * 24 * 60 * 60);
+        for (name, time) in [
+            ("adding-1-1", Some(old)),
+            ("adding-2-2", None),
+            ("answers.json", Some(old)),
+        ] {
+            let file = std::fs::File::create(own.join(name)).unwrap();
+            if let Some(time) = time {
+                file.set_modified(time).unwrap();
+            }
+        }
+        create(&folder, "last.txt", b"x").unwrap();
+        let mut left: Vec<_> = std::fs::read_dir(&own)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["adding-2-2", "answers.json"]);
         std::fs::remove_dir_all(folder).unwrap();
     }
 
