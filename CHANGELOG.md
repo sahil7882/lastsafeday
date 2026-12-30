@@ -32,6 +32,8 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
   - notice periods that aren't yours or only apply sometimes, such as "the landlord's notice period" or "during probation"
   - "It will not renew if you give notice", which was taken for a contract that never renews
   - notice periods that the AI didn't report, in forms such as "a month's notice"
+- **Fixed two more wrong READY dates:** the result is now CHECK if a reported fact has a value that can't be used, such as
+  "sixty" for a notice period, and if the document gives another end date that the AI didn't report.
 
 ## 0.1.1
 
