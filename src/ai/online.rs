@@ -47,7 +47,13 @@ impl Online {
     pub fn connect(service: Service, model: &str) -> Result<Self> {
         let key = key::get(service)
             .with_context(|| format!("There is no API key for {}", service.name()))?;
-        Self::with_key(service, model, &key)
+        // One from the environment may be for another service.
+        let key =
+            key::check(service, &key).with_context(|| match key::from_environment(service) {
+                Some(_) => format!("The key in {} can't be used", service.variable()),
+                None => "The saved key can't be used".into(),
+            })?;
+        Self::with_key(service, model, key)
     }
 
     pub fn with_key(service: Service, model: &str, key: &str) -> Result<Self> {

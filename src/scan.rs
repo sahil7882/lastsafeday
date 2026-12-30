@@ -161,6 +161,11 @@ fn one(folder: &Path, f: &File, ai: Option<&dyn Reader>) -> Result<(Known, Strin
     };
     let mut source = read::read(folder, file);
     let path = folder.join(file);
+    // The user agreed to send what was listed. Reading many documents takes a while.
+    if !f.mark.still(&path) {
+        let d = not_read(file, "it changed after the reading started. Read it again");
+        return Ok((known(d, false, None, false), String::new()));
+    }
     let mut complete = true;
     let copied = match &source.content {
         Content::Photo => Some(goes_on(copy_photo(&path, ai))?),

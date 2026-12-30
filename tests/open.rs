@@ -1388,6 +1388,19 @@ fn too_much_is_refused_and_the_rest_is_added() {
     );
 }
 
+/// What the button on the page would send.
+fn wish(open: &Open, model: &str) -> String {
+    let page = open.get("read").1;
+    let agreed = page.split("name=\"agreed\" value=\"").nth(1).expect(&page);
+    let agreed = agreed.split('"').next().unwrap();
+    let all = if page.contains("Everything is read") {
+        "all=1&"
+    } else {
+        ""
+    };
+    format!("{all}model={model}&agreed={agreed}")
+}
+
 #[test]
 fn claude_reads_only_what_the_user_agreed_to() {
     let (port, requests) = online(vec![("ONE", 200, guarantee("one"))]);
@@ -1400,10 +1413,9 @@ fn claude_reads_only_what_the_user_agreed_to() {
         "{page}"
     );
     // Without a key, nothing is sent.
-    let yes = "model=claude-sonnet-5-6&count=1";
-    open.post("read/start", yes, &own);
+    open.post("read/start", "model=claude-sonnet-5-6", &own);
     wait(&open);
-    assert!(open.get("read").1.contains("no API key"));
+    assert_eq!(sent(), 0);
     for (key, why) in [
         ("hunter2", "sk-ant-"),
         (
@@ -1437,15 +1449,30 @@ fn claude_reads_only_what_the_user_agreed_to() {
         "{page}"
     );
 
-    // The list has changed since, or the model isn't one of them.
-    std::fs::write(open.folder.join("private.txt"), "ONE private").unwrap();
-    open.post("read/start", yes, &own);
-    wait(&open);
-    assert!(open.get("read").1.contains("have changed"));
-    std::fs::remove_file(open.folder.join("private.txt")).unwrap();
-    open.post("read/start", "model=other&count=1", &own);
-    wait(&open);
-    assert_eq!(sent(), 0);
+    // The list has changed since.
+    let yes = &wish(&open, "claude-sonnet-5-6");
+    let file = |name: &str| open.folder.join(name);
+    let refused = || {
+        open.post("read/start", yes, &own);
+        wait(&open);
+        assert!(open.get("read").1.contains("have changed"));
+        assert_eq!(sent(), 0);
+    };
+    std::fs::write(file("private.txt"), "ONE private").unwrap();
+    refused();
+    // As many documents as before, but another one.
+    std::fs::rename(file("one.txt"), file("kept")).unwrap();
+    refused();
+    // The same name, but something else in it.
+    std::fs::rename(file("private.txt"), file("one.txt")).unwrap();
+    refused();
+    std::fs::rename(file("kept"), file("one.txt")).unwrap();
+    // Nothing says what was agreed to, or the model isn't one of them.
+    for wrong in ["model=claude-sonnet-5-6", &wish(&open, "other")] {
+        open.post("read/start", wrong, &own);
+        wait(&open);
+        assert_eq!(sent(), 0);
+    }
 
     open.post("read/start", yes, &own);
     wait(&open);
@@ -1460,7 +1487,7 @@ fn claude_reads_only_what_the_user_agreed_to() {
     open.post("key", &format!("service=openai&key={KEY}"), &own);
     let page = open.get("read").1;
     assert!(page.contains("from Anthropic, not from OpenAI"), "{page}");
-    open.post("read/start", "all=1&model=gpt-6.2-sol&count=1", &own);
+    open.post("read/start", &wish(&open, "gpt-6.2-sol"), &own);
     wait(&open);
     assert!(open.get("read").1.contains("no API key for OpenAI"));
     assert_eq!(sent(), 1);
@@ -1468,7 +1495,7 @@ fn claude_reads_only_what_the_user_agreed_to() {
     open.post("key/remove", "service=claude", &own);
     let page = open.get("read").1;
     assert!(page.contains("to OpenAI<") && !page.contains("to Anthropic<"));
-    open.post("read/start", "all=1&model=gpt-6.2-sol&count=1", &own);
+    open.post("read/start", &wish(&open, "gpt-6.2-sol"), &own);
     wait(&open);
     assert_eq!(requests.lock().unwrap()[1]["model"], "gpt-6.2-sol");
     open.post("key/remove", "service=openai", &own);

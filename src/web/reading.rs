@@ -72,6 +72,8 @@ struct Page {
     added: Added,
     /// How many documents a service would get: the new ones, or all if none is new.
     count: usize,
+    /// Stands for the documents that are sent.
+    agreed: String,
     services: Vec<Online>,
 }
 
@@ -190,8 +192,8 @@ pub struct Start {
     all: Option<String>,
     /// A model of an online service, if the documents may be sent there.
     model: Option<String>,
-    /// How many documents the page said it would send.
-    count: Option<usize>,
+    /// Stands for the documents that the page listed.
+    agreed: Option<String>,
 }
 
 /// Starts to read new and changed documents, or all of them. Nothing is saved
@@ -214,7 +216,7 @@ pub fn start(app: &Arc<App>, wish: Start) {
             );
             // The user has agreed to send these documents, and no other ones.
             ensure!(
-                wish.count == Some(plan.to_read().count()),
+                wish.agreed == Some(plan.agreement()),
                 "The documents have changed, so nothing was sent. Look at the list again."
             );
         }
@@ -343,6 +345,7 @@ pub fn page(app: &App, look: Chosen) -> Result<String> {
             .take()
             .unwrap_or_default(),
         count: 0,
+        agreed: String::new(),
         services: services(app),
     };
     if let Some(files) = running {
@@ -365,6 +368,7 @@ pub fn page(app: &App, look: Chosen) -> Result<String> {
             Ok(plan) => {
                 page.known = plan.known;
                 page.new = plan.to_read().count();
+                page.agreed = plan.agreement();
                 page.moved = page.new == 0 && plan.outdated();
                 page.count = match page.new {
                     0 => plan.files.len(),
