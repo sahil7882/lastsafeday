@@ -2,6 +2,7 @@
 
 use crate::check::{Action, Evidence, Outcome, Status};
 use crate::dates::{reminders, show};
+use crate::lang::is_passport;
 use crate::{redact, store};
 use anyhow::{Result, ensure};
 use jiff::civil::Date;
@@ -98,6 +99,6 @@ pub fn outcome(a: &Added, today: Date) -> Outcome {
             page: None,
             confirmed: true,
         }],
-        reminders: reminders(a.date, today, a.title.to_lowercase().contains("passport")),
+        reminders: reminders(a.date, today, is_passport(&a.title)),
     }
 }

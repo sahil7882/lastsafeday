@@ -5,7 +5,7 @@ use super::group::{Group, Used};
 use super::{About, Action, Evidence, Outcome, Question, Status, USES_ANSWER, clean_title};
 use crate::dates::*;
 use crate::facts::{Document, FactType, Kind};
-use crate::lang::{PeriodClass, Since};
+use crate::lang::{PeriodClass, Since, is_passport};
 use crate::redact;
 use crate::verify::{Checked, Value, Verdict, VerifiedFact, date_class, period_class};
 use anyhow::Result;
@@ -530,7 +530,7 @@ impl Calculator<'_> {
         });
         let evidence = evidence.collect();
         let title = clean_title(doc);
-        let passport = doc.kind == Kind::Id && title.to_lowercase().contains("passport");
+        let passport = doc.kind == Kind::Id && is_passport(&title);
         let party = doc.other_party.as_deref().map(str::trim);
         let mut o = Outcome {
             id: hide(&self.g.id),

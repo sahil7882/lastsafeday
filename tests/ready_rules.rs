@@ -1167,3 +1167,104 @@ fn the_last_day_to_give_notice_has_reminders() {
     let o = month_end(date(2027, 1, 20), true);
     assert_eq!((o.status, o.reminders.len()), (Status::Answer, 0));
 }
+
+const MIETE: &str = "Mietvertrag\n\nUnterzeichnet am 12. Juni 2026.\n\n\
+Das Mietverhältnis beginnt am 1. Juli 2026 und hat eine feste Laufzeit von 12 Monaten. \
+Der Vertrag verlängert sich um jeweils ein Jahr, wenn er nicht drei Monate vor Ablauf der \
+Laufzeit gekündigt wird. Die Miete ist zum Monatsende fällig.";
+
+fn german(file: &str, facts: Vec<Value>) -> Value {
+    let mut d = doc(file, facts);
+    d["language"] = "de".into();
+    d
+}
+fn miete() -> Vec<Value> {
+    vec![
+        fact("start_date", "2026-07-01", None, "beginnt am 1. Juli 2026"),
+        fact("duration", "12", Some("months"), "Laufzeit von 12 Monaten"),
+        fact(
+            "notice_period",
+            "3",
+            Some("months"),
+            "drei Monate vor Ablauf der Laufzeit gekündigt wird",
+        ),
+        fact(
+            "notice_anchor",
+            "end_of_term",
+            None,
+            "vor Ablauf der Laufzeit",
+        ),
+        fact(
+            "auto_renews",
+            "true",
+            None,
+            "Der Vertrag verlängert sich um jeweils ein Jahr",
+        ),
+        fact(
+            "renewal_length",
+            "1",
+            Some("years"),
+            "verlängert sich um jeweils ein Jahr",
+        ),
+    ]
+}
+/// The reasons for CHECK, without the one that every German document has.
+fn other_notes(o: &Outcome) -> Vec<&String> {
+    let new = |n: &&String| !n.contains("is in German");
+    o.notes.iter().filter(new).collect()
+}
+
+#[test]
+fn a_german_contract_is_understood_but_not_ready_yet() {
+    for language in ["de", "en"] {
+        let mut d = german("a.txt", miete());
+        // An AI can report the wrong language. The text decides.
+        d["language"] = language.into();
+        let o = one(vec![d], &[("a.txt", MIETE)]);
+        assert_eq!(o.status, Status::Check, "{o:#?}");
+        assert_eq!(o.action, Action::CancelBy);
+        assert_eq!(o.date, Some(date(2027, 3, 30)));
+        assert!(o.evidence.iter().all(|e| e.confirmed), "{o:#?}");
+        assert!(o.notes.len() == 1 && other_notes(&o).is_empty(), "{o:#?}");
+    }
+}
+
+#[test]
+fn german_lookalikes_have_a_reason_of_their_own() {
+    let cases: [(&str, &str, Vec<Value>); 5] = [
+        // A renewal that nobody reported.
+        ("", "", miete().into_iter().take(2).collect()),
+        ("beginnt am", "wurde unterzeichnet am", miete()),
+        ("wenn er nicht drei", "wenn der Vermieter ihn nicht drei", {
+            let mut f = miete();
+            f[0] = fact(
+                "start_date",
+                "2026-06-12",
+                None,
+                "Unterzeichnet am 12. Juni 2026",
+            );
+            f
+        }),
+        ("12 Monaten", "12 Monaten ab Übergabe", miete()),
+        (
+            "fällig.",
+            "fällig. Die Mindestlaufzeit beträgt 24 Monate.",
+            miete(),
+        ),
+    ];
+    for (from, to, facts) in cases {
+        let text = MIETE.replace(from, to);
+        let o = one(vec![german("a.txt", facts)], &[("a.txt", &text)]);
+        assert_ne!(o.status, Status::Ready);
+        assert!(!other_notes(&o).is_empty(), "{to}: {o:#?}");
+    }
+}
+
+/// A sentence in another language can hold a renewal, too.
+#[test]
+fn a_renewal_in_the_other_language_is_noticed() {
+    let text = "This contract ends on 31 May 2027. You can cancel it by letter to the office.\n\n\
+                Der Vertrag verlängert sich automatisch.";
+    let o = end_date(text, "2027-05-31", "This contract ends on 31 May 2027");
+    assert_eq!(o.status, Status::Check, "{o:#?}");
+}

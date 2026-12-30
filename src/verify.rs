@@ -13,7 +13,7 @@
 
 use crate::dates::{Anchor, Period, Unit, show};
 use crate::facts::{Fact, FactType};
-use crate::lang::{Analysis, DateClass, Language, PeriodClass, language};
+use crate::lang::{Analysis, DateClass, Language, PeriodClass, language_of, may_renew};
 use crate::read::{Content, Source};
 use crate::text::Text;
 use jiff::civil::Date;
@@ -36,7 +36,6 @@ pub struct Checked {
 
 impl Checked {
     pub fn new(source: Source, lang: &str) -> Self {
-        let language = language(lang);
         let (pages, problem) = match source.content {
             Content::Text(pages) => (pages, None),
             Content::Photo => (
@@ -52,13 +51,15 @@ impl Checked {
                 Some(format!("The program couldn't read this file: {why}")),
             ),
         };
+        let text = Text::new(&pages);
+        let language = language_of(&text.clean, lang);
         let problem = problem.or_else(|| {
             language
                 .is_none()
                 .then(|| format!("There is no tested reader for this language yet ({lang})."))
         });
-        let text = Text::new(&pages);
-        let analysis = language.map_or_else(Analysis::default, |l| (l.analyze)(&text.clean));
+        let mut analysis = language.map_or_else(Analysis::default, |l| (l.analyze)(&text.clean));
+        analysis.may_renew = analysis.may_renew || language.is_some() && may_renew(&text.clean);
         Self {
             text,
             analysis,
@@ -70,8 +71,11 @@ impl Checked {
         }
     }
 
-    /// Notes about pages that the program can't rely on. Something on them could
-    /// change any date in the document.
+    pub fn language(&self) -> Option<&'static Language> {
+        self.language
+    }
+
+    /// Why no date in this document can be READY, such as a page that is a picture.
     pub fn page_notes(&self, file: &str) -> Vec<String> {
         if self.problem.is_some() {
             return vec![];
@@ -82,6 +86,12 @@ impl Checked {
             format!("{word} {} of {file}", numbers.join(", "))
         };
         let mut notes = Vec::new();
+        if let Some(new) = self.language.filter(|l| !l.tested) {
+            notes.push(format!(
+                "{file} is in {}. The program is new to that language, so compare the date with the document.",
+                new.name
+            ));
+        }
         if !self.scanned.is_empty() {
             let are = if self.scanned.len() == 1 {
                 "is a picture"

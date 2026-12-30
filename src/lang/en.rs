@@ -7,10 +7,20 @@ use regex::Regex;
 use std::sync::LazyLock;
 
 pub static ENGLISH: Language = Language {
+    code: "en",
+    name: "English",
+    tested: true,
+    common: &[
+        "the", "and", "of", "to", "is", "you", "for", "with", "by", "this", "your", "not", "be",
+        "on", "or", "from", "it", "will",
+    ],
+    goes_on: |_| false,
+    changes_another: |text| CHANGE.is_match(text),
     analyze,
     auto_renews,
     anchor,
     anchor_is_for_notice,
+    after_the_term: |_, _| false,
     length_from,
     mentions_receipt,
     mentions_method,
@@ -39,10 +49,6 @@ re!(
     r"\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b"
 );
 re!(ISO, r"\b(\d{4})-(\d{2})-(\d{2})\b");
-re!(
-    NUMERIC,
-    r"\b(\d{1,2})([./-])(\d{1,2})([./-])(\d{4}|\d{2})\b"
-);
 re!(
     PERIOD,
     r"\b(?:",
@@ -189,6 +195,10 @@ re!(
     r"\b(?:if|unless|when|where|once|provided|only|may|might|can|could|except|excluding|up to|at least|at most|maximum|minimum|than|about|approximately|around|nearly|almost|not|never|no|without)\b|n't\b"
 );
 re!(
+    CHANGE,
+    r"\b(?:amend(?:s|ed|ing|ment|ments)?|addendum|chang(?:e|es|ed|ing) (?:to|in|of) (?:your|the|our|this)|(?:following|agreed|these) changes?|replaces|variation (?:to|of)|supersedes?|varied)\b"
+);
+re!(
     RECEIPT,
     r"\b(?:receiv\w*|reach(?:es|ed)?|arriv\w*|receipt)\b"
 );
@@ -274,69 +284,12 @@ fn find_dates(text: &str) -> Vec<(Range<usize>, Vec<Date>)> {
                 .collect(),
         ));
     }
-    let mut numeric = Vec::new();
-    for c in NUMERIC.captures_iter(text) {
-        if c[2] != c[4] {
-            continue;
-        }
-        let (a, b, mut y) = (small(&c[1]), small(&c[3]), int(&c[5]));
-        if y < 100 {
-            y += 2000;
-        }
-        let day_first = make(y, b, a);
-        let month_first = make(y, a, b).filter(|d| Some(*d) != day_first);
-        if day_first.is_some() || month_first.is_some() {
-            numeric.push((c.get_match().range(), day_first, month_first, a == b));
-        }
-    }
-    // A date that only works one way settles the order for the whole document.
-    let only_day_first = numeric
-        .iter()
-        .any(|(_, d, m, same)| d.is_some() && m.is_none() && !same);
-    let only_month_first = numeric
-        .iter()
-        .any(|(_, d, m, _)| d.is_none() && m.is_some());
-    for (span, day_first, month_first, _) in numeric {
-        let options = match (day_first, month_first) {
-            (Some(d), Some(_)) if only_day_first && !only_month_first => vec![d],
-            (Some(_), Some(m)) if only_month_first && !only_day_first => vec![m],
-            (d, m) => d.into_iter().chain(m).collect(),
-        };
-        found.push((span, options));
-    }
-    found.sort_by_key(|(s, _)| (s.start, std::cmp::Reverse(s.end)));
-    let mut end = 0;
-    found.retain(|(s, options)| {
-        let keep = s.start >= end && !options.is_empty();
-        if keep {
-            end = s.end;
-        }
-        keep
-    });
-    found
+    found.extend(numeric_dates(text, false));
+    first_ones(found)
 }
 
-/// The sentence around a span. Paragraph breaks and semicolons also end one.
 fn sentence(text: &str, span: &Range<usize>) -> Range<usize> {
-    let stop = |i: usize, c: char| {
-        c == '\n' || (matches!(c, '.' | '!' | '?' | ';') && text[i + 1..].starts_with([' ', '\n']))
-    };
-    let start = text[..span.start]
-        .char_indices()
-        .rev()
-        .find(|(i, c)| stop(*i, *c))
-        .map_or(0, |(i, _)| i + 1);
-    let end = text[span.end..]
-        .char_indices()
-        .find(|(i, c)| stop(span.end + i, *c))
-        .map_or(text.len(), |(i, _)| span.end + i);
-    start..end
-}
-
-fn words(s: &str) -> usize {
-    s.split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .count()
+    super::sentence(text, span, |_| false)
 }
 
 fn negated(text: &str, from: usize, cue: usize) -> bool {

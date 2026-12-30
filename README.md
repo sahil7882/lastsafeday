@@ -10,7 +10,7 @@ ends, when a passport expires. Every date comes with the sentence it was based o
 
 *Your deadlines in the browser. This page isn't in version 0.1.1 yet, see [Install](#install).*
 
-English documents only, for now.
+For documents in English. It can also read German ones, but marks their dates CHECK, because German is new.
 
 ## How it works
 

@@ -153,7 +153,7 @@ fn collect<'a>(g: &mut Group<'a>, docs: &'a [Document], checked: &[Checked]) {
                     .map(|(_, f)| f.value.map_or(String::new(), |v| v.to_string()));
                 g.questions.push(Question {
                     text: format!(
-                        "Two different values were reported for the {}. Which is right?",
+                        "Two different values were reported: {}. Which is right?",
                         t.label()
                     ),
                     options: options.collect(),

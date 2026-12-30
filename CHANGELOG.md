@@ -12,6 +12,8 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
   `gemini`. The documents are then sent to that service, and the program asks each time before it sends them. The keys are kept in the
   password store of your system. The dates are checked and calculated as before. Without this choice, documents still never
   leave your computer.
+- **German documents:** the program understands dates, notice periods and renewals in German. All results from German
+  documents are CHECK for now, because the language is new.
 - **Add documents in the page:** drop files on the page or choose them, and they are copied into the open folder. A file that
   is there already is never replaced.
 - **Start without a terminal:** double-click the program, and choose the folder in the page. The next time it opens the same
