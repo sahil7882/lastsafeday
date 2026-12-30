@@ -846,3 +846,31 @@ fn hidden_text_in_word_files_is_not_trusted() {
     );
     assert!(text.contains("READY"), "{text}");
 }
+
+#[test]
+fn a_date_in_capitals_is_not_an_id_number() {
+    for (line, kept) in [
+        ("Date of expiry: 02 MAY 2031", "Date of expiry: 02 MAY 2031"),
+        (
+            "Passport No. 533380006 Date of expiry 02 MAY 2031",
+            "expiry 02 MAY 2031",
+        ),
+    ] {
+        let f = Folder::new("capitals");
+        f.file("passport.txt", line).facts(json!([{
+            "file": "passport.txt", "kind": "id", "title": "Passport", "language": "en",
+            "facts": [{"obligation_id": "p", "type": "expiry_date", "value": "2031-05-02", "quote": line}]
+        }]));
+        let text = f.check("2026-12-23");
+        assert!(
+            text.contains("READY") && text.contains("expires 2 May 2031"),
+            "{line}: {text}"
+        );
+        let facts = std::fs::read_to_string(f.0.join("facts.json")).unwrap();
+        assert!(
+            facts.contains(kept) && !facts.contains("533380006"),
+            "{facts}"
+        );
+        assert!(f.output("report.html").contains("02 MAY 2031"));
+    }
+}

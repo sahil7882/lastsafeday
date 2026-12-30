@@ -16,6 +16,18 @@ static DATE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(?:\d{4}-\d{2}-\d{2}|\d{1,2}([./ -])\d{1,2}([./ -])(?:19|20)\d{2})$")
         .expect("valid pattern")
 });
+/// Dates with the name of a month. In capitals, as on passports, "MAY 2031" looks like
+/// the letters and digits of an ID number.
+static NAMED_DATE: LazyLock<Regex> = LazyLock::new(|| {
+    const MONTH: &str = r"(?:jan(?:uary|uar)?|jän(?:ner)?|feb(?:ruary|ruar)?|mar(?:ch)?|märz?|mrz|apr(?:il)?|may|mai|june?|juni|july?|juli|aug(?:ust)?|sept?(?:ember)?|o[ck]t(?:ober)?|nov(?:ember)?|de[cz](?:ember)?)";
+    const YEAR: &str = r"(?:19|20)\d{2}\b";
+    let day_first = format!(r"(?:\d{{1,2}}(?:st|nd|rd|th)?[ .-]*)?{MONTH}\.?[ -]*{YEAR}");
+    let month_first = format!(r"{MONTH}\.?[ -]*\d{{1,2}}(?:st|nd|rd|th)?,?[ -]+{YEAR}");
+    Regex::new(&format!(r"(?i)\b(?:{day_first}|{month_first})")).expect("valid pattern")
+});
+/// More digits right after it, so it is a part of a number and not a date.
+static GOES_ON: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:[-.]\d|/\d{3})").expect("valid pattern"));
 /// Runs of letters and digits, including groups such as "HX 4471 2290".
 static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -44,8 +56,22 @@ pub fn id_numbers(s: &str) -> String {
             c[0].to_string()
         }
     });
+    let mut out = String::new();
+    let mut end = 0;
+    for date in NAMED_DATE.find_iter(&s) {
+        if !GOES_ON.is_match(&s[date.end()..]) {
+            out += &without_numbers(&s[end..date.start()]);
+            out += date.as_str();
+            end = date.end();
+        }
+    }
+    out += &without_numbers(&s[end..]);
+    out
+}
+
+fn without_numbers(s: &str) -> String {
     NUMBER
-        .replace_all(&s, |c: &Captures<'_>| {
+        .replace_all(s, |c: &Captures<'_>| {
             let t = &c[0];
             let digits = t.chars().filter(char::is_ascii_digit).count();
             let all = t.chars().filter(char::is_ascii_alphanumeric).count();
@@ -198,6 +224,14 @@ mod tests {
             ("ID 123-45-6789 valid until 02.05.2031", "6789"),
             ("Nr. L01X00T47 gültig bis 02.05.2031", "L01X00T47"),
             ("my_passport_123456789.pdf", "123456789"),
+            ("No 533380006 02 MAY 2031", "533380006"),
+            ("02 MAY 2031 533380006", "533380006"),
+            // Only looks like a month.
+            ("Passport MAR 20314471", "20314471"),
+            ("Passport MAY-2031-4471", "4471"),
+            ("Passport MAY 2031/4471", "4471"),
+            ("Passport XMAY2031447", "2031447"),
+            ("Passport DE 2031 4471", "4471"),
             (
                 "P<GBREXAMPLE<<ALEX<<<<<<<<<<<<<<<<<<<<<<<<<<\n1234567890GBR9001011M3105022<<<<<<<<<<<<<<04",
                 "1234567890",
@@ -212,6 +246,15 @@ mod tests {
             "expires 2031-05-02",
             "until 02.05.2031",
             "Expiry 02 05 2031",
+            "Expiry 02 MAY 2031",
+            "Expiry 02-MAY-2031",
+            "Expiry 02MAY2031",
+            "Expiry 02 MAY/MAI 2031",
+            "Expiry MAY 2031",
+            "Expiry MAY 02 2031",
+            "Expiry MAY 2nd, 2031",
+            "Gültig bis 02. OKT. 2031",
+            "Gültig bis 02 MÄR 2031",
             "Signed: ____ 2 May 2031",
             "my_passport_2031-05-02.pdf",
         ] {
