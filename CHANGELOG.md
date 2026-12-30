@@ -29,6 +29,8 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
 - **Fixed deadlines that could disappear in a calendar:** some events in the calendar file shared an id, for example from
   documents in folders with long names, and a calendar app may keep only one of them. The ids are new, so if you imported the file
   before, delete those events first. Otherwise you see them twice.
+- **Passport dates in capitals are kept:** a date such as "02 MAY 2031" was taken for an ID number and removed, so the result was
+  CHECK without a reason you could see.
 - **No ID numbers from file names:** the report and the calendar file no longer show the number in a name such as
   `passport-123456789.pdf`.
 - **No ID numbers in names:** `lastsafeday add` refuses a name with a long number, because the report and the calendar file
