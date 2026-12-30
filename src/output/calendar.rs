@@ -1,7 +1,7 @@
 //! The calendar file. Reminders are separate all-day events, because many
 //! calendars drop alarms when they import a file.
 
-use super::{headline, slug};
+use super::{headline, key};
 use crate::check::{Action, Outcome, Status};
 use crate::dates::show;
 use chrono::{NaiveDate, TimeZone, Utc};
@@ -41,7 +41,7 @@ pub fn ics(outcomes: &[Outcome], today: Date) -> String {
             .done();
         calendar.push(event);
     };
-    for o in outcomes {
+    for (i, o) in outcomes.iter().enumerate() {
         let Some(date) = deadline(o, today) else {
             continue;
         };
@@ -50,7 +50,7 @@ pub fn ics(outcomes: &[Outcome], today: Date) -> String {
         } else {
             ""
         };
-        let uid = slug(&format!("{} {} {}", o.file, o.id, o.action.label()));
+        let uid = key(outcomes, i);
         let what = if o.action == Action::EndsIfNoticeToday {
             format!("give notice by {}", show(date))
         } else {

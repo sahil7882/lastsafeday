@@ -22,6 +22,11 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
   results for the rest. To read all of them again, use `--replace`, or "Read everything again" in the page.
 - **Reminders to give notice:** for contracts that you can leave at the end of a month, quarter or year, the calendar file
   now has the last day to give notice, with reminders.
+- **Fixed deadlines that could disappear in a calendar:** some events in the calendar file shared an id, for example from
+  documents in folders with long names, and a calendar app may keep only one of them. The ids are new, so if you imported the file
+  before, delete those events first. Otherwise you see them twice.
+- **No ID numbers from file names:** the report and the calendar file no longer show the number in a name such as
+  `passport-123456789.pdf`.
 - **No ID numbers in names:** `lastsafeday add` refuses a name with a long number, because the report and the calendar file
   show it.
 - **Fixed a wrong READY date for scans with a text layer:** many scanners add the text they recognized as invisible text,

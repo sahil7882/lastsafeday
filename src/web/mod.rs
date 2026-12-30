@@ -566,17 +566,8 @@ fn stamp_of(folder: &Path, today: Date, facts: Option<&FactsFile>) -> Stamp {
 }
 
 impl Results {
-    /// Names a result in an address. It stays the same when others come or go.
     fn key(&self, index: usize) -> String {
-        let name = |o: &Outcome| format!("{} {} {}", o.file, o.id, o.action.label());
-        let own = name(&self.outcomes[index]);
-        let before = &self.outcomes[..index];
-        let twin = before.iter().filter(|o| name(o) == own).count();
-        // FNV-1a. Only has to be stable, not secret.
-        let hash = own.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-        });
-        format!("{hash:016x}-{twin}")
+        crate::output::key(&self.outcomes, index)
     }
 
     fn position(&self, key: &str) -> Option<usize> {

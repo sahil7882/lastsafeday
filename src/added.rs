@@ -77,6 +77,7 @@ pub fn outcome(a: &Added, today: Date) -> Outcome {
     Outcome {
         id: a.title.clone(),
         file: "added by you".into(),
+        private: false,
         title: a.title.clone(),
         part: None,
         other_party: None,

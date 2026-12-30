@@ -138,7 +138,21 @@ pub fn summary(outcomes: &[Outcome], folder: &Path) -> String {
     plain(&s)
 }
 
-/// A safe file name or calendar id.
+/// Names a result in the calendar file and in the page's addresses. It stays the same
+/// when others come or go, so importing a calendar again updates its events. ID numbers
+/// are left out before, because a short number can be found from its hash.
+pub fn key(outcomes: &[Outcome], index: usize) -> String {
+    let name = |o: &Outcome| format!("{}\n{}\n{}", o.public_name(&o.file), o.id, o.action.label());
+    let own = name(&outcomes[index]);
+    let twin = outcomes[..index].iter().filter(|o| name(o) == own).count();
+    // FNV-1a. Only has to be stable, not secret.
+    let hash = own.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}-{twin}")
+}
+
+/// A safe file name.
 pub fn slug(s: &str) -> String {
     let s: String = s
         .chars()

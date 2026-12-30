@@ -61,7 +61,7 @@ pub fn html(outcomes: &[Outcome], today: Date) -> Result<String> {
                     label: e.label,
                     value: e.value.clone(),
                     quote: e.quote.clone(),
-                    place: place(&e.file, e.page),
+                    place: place(&o.public_name(&e.file), e.page),
                     confirmed: e.confirmed,
                 })
                 .collect(),
