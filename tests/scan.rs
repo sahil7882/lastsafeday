@@ -765,7 +765,20 @@ impl Folder {
         answer: &str,
         more: &[&str],
     ) -> (bool, String) {
-        use std::io::Write;
+        self.online_after(with, port, key, answer, more, None)
+    }
+
+    /// `change` happens after the documents are listed, and before the user answers.
+    fn online_after(
+        &self,
+        with: &str,
+        port: u16,
+        key: Option<&str>,
+        answer: &str,
+        more: &[&str],
+        change: Option<&dyn Fn()>,
+    ) -> (bool, String) {
+        use std::io::{BufRead, BufReader, Read, Write};
         let mut program = Command::new(env!("CARGO_BIN_EXE_lastsafeday"));
         program
             .current_dir(&self.0)
@@ -795,13 +808,23 @@ impl Folder {
             program.env(variable, key);
         }
         let mut program = program.spawn().unwrap();
+        let mut shown = BufReader::new(program.stdout.take().unwrap());
+        let mut text = String::new();
+        if let Some(change) = change {
+            while !text.contains("Type yes") {
+                assert!(shown.read_line(&mut text).unwrap() > 0, "{text}");
+            }
+            change();
+        }
         // It may have ended without asking.
         let _ = writeln!(program.stdin.take().unwrap(), "{answer}");
+        shown.read_to_string(&mut text).unwrap();
         let out = program.wait_with_output().unwrap();
-        let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
         text.push_str(&String::from_utf8_lossy(&out.stderr));
         assert!(
-            !text.contains("sk-ant-") && !text.contains("sk-proj-"),
+            [KEY, OPENAI_KEY, "ant-wrong", "ant-the-key"]
+                .iter()
+                .all(|key| !text.contains(key)),
             "{text}"
         );
         (out.status.success(), text)
@@ -861,6 +884,53 @@ fn claude_reads_documents_after_the_user_agrees() {
 }
 
 #[test]
+fn a_document_that_changes_after_the_user_agreed_is_not_sent() {
+    let f = Folder::new("claude-changed");
+    f.file("a.txt", GYM).file("b.txt", "SECOND, as listed");
+    std::fs::write(f.0.join("c.png"), b"\x89PNG\r\n\x1a\nx").unwrap();
+    let (port, requests) = online(vec![("GYM", 200, gym_form().to_string())]);
+    let change = || {
+        f.file("b.txt", "SECOND, my medical report");
+        std::fs::write(f.0.join("c.png"), b"\x89PNG\r\n\x1a\ny").unwrap();
+    };
+    let (ok, text) = f.online_after("claude", port, Some(KEY), "yes", &[], Some(&change));
+    assert!(ok && text.contains("cancel by 30 Dec 2026"), "{text}");
+    assert_eq!(
+        text.matches("it changed after the reading started").count(),
+        2,
+        "{text}"
+    );
+    let sent = requests.lock().unwrap().len();
+    assert_eq!(sent, 1, "only the first one");
+    // They are listed again the next time.
+    let (_, text) = f.claude(port, Some(KEY), "no", &[]);
+    assert!(
+        text.contains("b.txt") && text.contains("c.png") && !text.contains("  a.txt"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_key_of_another_company_is_never_sent() {
+    let f = Folder::new("other-key");
+    f.file("a.txt", GYM);
+    for (with, key, variable) in [
+        ("openai", KEY, "LASTSAFEDAY_OPENAI_KEY"),
+        ("gemini", OPENAI_KEY, "LASTSAFEDAY_GEMINI_KEY"),
+        ("claude", OPENAI_KEY, "LASTSAFEDAY_ANTHROPIC_KEY"),
+    ] {
+        // Nobody listens there, so a request would give another message.
+        let (ok, text) = f.online(with, 9, Some(key), "yes", &[]);
+        assert!(!ok && text.contains(variable), "{with}: {text}");
+        assert!(text.contains("API key from"), "{with}: {text}");
+        assert!(
+            !text.contains("Type yes") && !text.contains(key),
+            "{with}: {text}"
+        );
+    }
+}
+
+#[test]
 fn a_problem_with_the_key_or_the_service_changes_nothing() {
     let f = Folder::new("claude-stop");
     f.file("a.txt", GYM);
@@ -871,7 +941,12 @@ fn a_problem_with_the_key_or_the_service_changes_nothing() {
     // The key of Claude Code is never used.
     let (ok, text) = f.claude(port, None, "yes", &[]);
     assert!(!ok && text.contains("no API key"), "{text}");
-    let (ok, text) = f.claude(port, Some("sk-ant-wrong"), "yes", &[]);
+    let (ok, text) = f.claude(
+        port,
+        Some(concat!("sk-", "ant-wrong-but-long-enough")),
+        "yes",
+        &[],
+    );
     assert!(!ok && text.contains("doesn't accept the API key"), "{text}");
     for (status, kind, why) in [
         (400, "credit balance is too low", "no credit"),
@@ -960,7 +1035,7 @@ fn a_problem_with_openai_changes_nothing() {
     let (ok, text) = f.online(
         "openai",
         online(vec![]).0,
-        Some(concat!("sk-", "proj-wrong")),
+        Some(concat!("sk-", "proj-wrong-but-long-enough")),
         "yes",
         &[],
     );
@@ -1040,7 +1115,13 @@ fn gemini_reads_documents_after_the_user_agrees() {
 fn a_problem_with_gemini_changes_nothing() {
     let f = Folder::new("gemini-stop");
     f.file("b.txt", "SECOND");
-    let (ok, text) = f.online("gemini", online(vec![]).0, Some("wrong"), "yes", &[]);
+    let (ok, text) = f.online(
+        "gemini",
+        online(vec![]).0,
+        Some("wrong-but-long-enough"),
+        "yes",
+        &[],
+    );
     assert!(!ok && text.contains("Google doesn't accept"), "{text}");
     for (status, kind, why, tries) in [
         (400, "User location is not supported", "where you are", 1),

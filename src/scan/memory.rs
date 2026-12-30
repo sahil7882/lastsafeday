@@ -68,6 +68,11 @@ impl Mark {
         mark
     }
 
+    /// Whether the file is still what it was when it was listed.
+    pub(super) fn still(&self, path: &Path) -> bool {
+        self.hash == Mark::new(path, None).hash
+    }
+
     fn same(&self, other: &Mark) -> bool {
         !self.hash.is_empty() && self.hash == other.hash
     }
@@ -108,6 +113,16 @@ pub enum State {
 impl Plan {
     pub fn to_read(&self) -> impl Iterator<Item = &File> {
         self.files.iter().filter(|f| f.state != State::Read)
+    }
+
+    /// Stands for the documents to read, or for all of them if there is nothing new.
+    /// Another name or another content gives another value.
+    pub fn agreement(&self) -> String {
+        let new = self.to_read().next().is_some();
+        let files = self.files.iter();
+        let listed = files.filter(|f| !new || f.state != State::Read);
+        let listed: Vec<_> = listed.map(|f| (&f.name, &f.mark.hash)).collect();
+        hash(format!("{listed:?}").as_bytes())
     }
 
     /// The results aren't those of the files.

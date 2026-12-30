@@ -11,7 +11,7 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
 - **Read with Claude, OpenAI or Gemini:** with your own API key, in the page or with `scan --with claude`, `openai` or
   `gemini`. The documents are then sent to that service, and the program asks each time before it sends them. The keys are kept in the
   password store of your system. The dates are checked and calculated as before. Without this choice, documents still never
-  leave your computer.
+  leave your computer. A document that changes after you agreed isn't sent.
 - **German documents:** the program understands dates, notice periods and renewals in German. All results from German
   documents are CHECK for now, because the language is new.
 - **Add documents in the page:** drop files on the page or choose them, and they are copied into the open folder. A file that
