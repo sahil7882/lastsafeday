@@ -193,7 +193,7 @@ fn main() -> Result<()> {
                 path.display()
             );
             anyhow::ensure!(
-                !plan.files.is_empty(),
+                !plan.is_empty(),
                 "there are no documents in {}",
                 folder.display()
             );

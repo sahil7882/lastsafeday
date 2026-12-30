@@ -29,6 +29,9 @@ pub struct Document {
     pub unclear: Vec<Unclear>,
 }
 
+/// The id of the question about a document that `scan` couldn't read.
+pub const NOT_READ: &str = "not-read";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {

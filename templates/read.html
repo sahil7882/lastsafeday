@@ -20,15 +20,16 @@
 <p>You can leave this page open and do something else. Your results stay as they are until every document is read.</p>
 <form method="post" action="read/stop"><button{% if p.stopping %} disabled{% endif %}>{% if p.stopping %}Stopping after this document{% else %}Stop{% endif %}</button></form>
 {% else %}
-<h2>{% if files.is_empty() %}No documents yet{% else if !known || new > 0 %}{{ new }} document{% if new != 1 %}s{% endif %} to read{% else if moved %}The files have changed{% else %}Everything is read{% endif %}</h2>
+<h2>{% if files.is_empty() %}No documents yet{% else if !known || new > 0 %}{{ new }} document{% if new != 1 %}s{% endif %} to read{% else if moved %}The files have changed{% else if others > 0 %}Nothing new to read{% else %}Everything is read{% endif %}</h2>
 {% if finished && new == 0 %}<p role="status"><a href="./">See your deadlines</a></p>{% endif %}
+{% if others > 0 %}<p>{% if others == 1 %}1 document can't be read. Open it in the program it was made with, and save it as PDF{% else %}{{ others }} documents can't be read. Open them in the program they were made with, and save them as PDF{% endif %} in this folder.</p>{% endif %}
 {% if !note.is_empty() %}<p class="problem" role="alert">{{ note }}</p>{% endif %}
 {% if files.is_empty() %}
 <p>Add PDF, Word or text files, or photos. You can also put them into the folder “{{ top.folder }}” yourself.</p>
 {% else if known && new == 0 %}
-{% if moved %}<p>A file was removed, renamed or copied. No document has to be read for that.</p>
+{% if moved %}<p>A file was added, removed, renamed or copied. No document has to be read for that.</p>
 <form method="post" action="read/start"><button class="primary">Update the results</button></form>
-{% else %}<p>There is nothing new to read. After you change a document in the folder “{{ top.folder }}”, load this page again.</p>{% endif %}
+{% else %}<p>{% if others == 0 %}There is nothing new to read. {% endif %}After you change a document in the folder “{{ top.folder }}”, load this page again.</p>{% endif %}
 {% call everything() %}{% endcall %}
 {% else %}
 {% if known && new < files.len() %}<p>Only new and changed documents are read. The others keep their results.</p>{% endif %}
@@ -40,7 +41,7 @@
 {% endif %}
 {% endif %}
 </section>
-{% if progress.is_none() && !files.is_empty() %}
+{% if progress.is_none() && count > 0 %}
 <section class="card online" id="online">
 <h2>Read online instead</h2>
 <p>These services read better than a small model. But <b>the documents are sent to the one you choose</b>, with everything in them, also ID numbers. You need an API key, which you pay for.</p>

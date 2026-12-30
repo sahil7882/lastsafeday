@@ -22,6 +22,8 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
   results for the rest. To read all of them again, use `--replace`, or "Read everything again" in the page.
 - **Reminders to give notice:** for contracts that you can leave at the end of a month, quarter or year, the calendar file
   now has the last day to give notice, with reminders.
+- **No document is skipped without a word:** types that the program can't read, such as `.doc`, `.odt`, `.rtf` and `.tiff`, are now
+  listed as not read. Save them as PDF. The temporary files that Word makes while a document is open are left out.
 - **Fixed wrong READY dates for Word files:** headers and footers are now read. If a file has hidden text, its results are
   CHECK.
 - **Fixed deadlines that could disappear in a calendar:** some events in the calendar file shared an id, for example from

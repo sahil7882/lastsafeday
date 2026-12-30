@@ -2,7 +2,7 @@
 //! more than one fact.
 
 use super::group::{Group, Used};
-use super::{About, Action, Evidence, Outcome, Question, Status, USES_ANSWER, clean_title};
+use super::{About, Action, Evidence, Outcome, Question, Status, USES_ANSWER};
 use crate::dates::*;
 use crate::facts::{Document, FactType, Kind};
 use crate::lang::{PeriodClass, Since, is_passport};
@@ -576,7 +576,7 @@ impl Calculator<'_> {
             confirmed: f.confirmed(),
         });
         let evidence = evidence.collect();
-        let title = clean_title(doc);
+        let title = hide(&doc.title);
         let passport = doc.kind == Kind::Id && is_passport(&title);
         let party = doc.other_party.as_deref().map(str::trim);
         let mut o = Outcome {

@@ -23,6 +23,9 @@ struct Memory {
     /// isn't used, because it would undo that.
     facts: String,
     documents: Vec<Known>,
+    /// Documents that the program can't read.
+    #[serde(default)]
+    others: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -87,9 +90,11 @@ fn hash(bytes: &[u8]) -> String {
 #[derive(Debug)]
 pub struct Plan {
     pub files: Vec<File>,
+    /// Documents of a type that the program can't read.
+    pub others: Vec<String>,
     /// There are results of an earlier scan to go on from.
     pub known: bool,
-    /// A file is gone, has another name or is a copy.
+    /// A file is gone, has another name or is a copy, or `others` has changed.
     moved: bool,
 }
 
@@ -125,6 +130,11 @@ impl Plan {
         hash(format!("{listed:?}").as_bytes())
     }
 
+    /// There is nothing at all, not even a document that can't be read.
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.others.is_empty()
+    }
+
     /// The results aren't those of the files.
     pub fn outdated(&self) -> bool {
         !self.known || self.moved || self.to_read().next().is_some()
@@ -134,10 +144,15 @@ impl Plan {
 /// Compares the documents with those that were read. `quick` trusts the size and
 /// the time of a file, which is enough to show a number. `everything` forgets
 /// what was read.
-pub(super) fn plan(folder: &Path, files: Vec<String>, everything: bool, quick: bool) -> Plan {
+pub(super) fn plan(
+    folder: &Path,
+    (files, others): (Vec<String>, Vec<String>),
+    everything: bool,
+    quick: bool,
+) -> Plan {
     let memory = load(folder).filter(|_| !everything);
     let known = memory.is_some();
-    let memory = memory.unwrap_or_default();
+    let (memory, others_before) = memory.map_or_else(Default::default, |m| (m.documents, m.others));
     let files: Vec<File> = files
         .into_iter()
         .map(|name| {
@@ -167,28 +182,37 @@ pub(super) fn plan(folder: &Path, files: Vec<String>, everything: bool, quick: b
     let has = |k: &Known| files.iter().any(|f| f.name == k.document.file);
     let new_name = |f: &File| f.known.as_ref().is_some_and(|k| k.document.file != f.name);
     Plan {
-        moved: !memory.iter().all(has) || files.iter().any(new_name),
+        moved: !memory.iter().all(has)
+            || files.iter().any(new_name)
+            || known && others != others_before,
+        others,
         known,
         files,
     }
 }
 
-fn load(folder: &Path) -> Option<Vec<Known>> {
+fn load(folder: &Path) -> Option<Memory> {
     let text = std::fs::read(store::path(folder, FILE)).ok()?;
     let memory: Memory = serde_json::from_slice(&text).ok()?;
     let facts = std::fs::read(folder::facts_path(folder)).ok()?;
     let own = memory.version == VERSION && memory.facts == hash(&facts);
-    own.then_some(memory.documents)
+    own.then_some(memory)
 }
 
 /// Saves the facts, and what was read.
-pub(super) fn save(folder: &Path, facts: &FactsFile, documents: Vec<Known>) -> Result<()> {
+pub(super) fn save(
+    folder: &Path,
+    facts: &FactsFile,
+    documents: Vec<Known>,
+    others: Vec<String>,
+) -> Result<()> {
     let path = folder::facts_path(folder);
     folder::save_facts(&path, facts)?;
     let memory = Memory {
         version: VERSION,
         facts: hash(&std::fs::read(&path)?),
         documents,
+        others,
     };
     let path = store::path(folder, FILE);
     std::fs::create_dir_all(folder.join("lastsafeday"))?;

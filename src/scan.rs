@@ -5,7 +5,7 @@ mod memory;
 mod quotes;
 
 use crate::ai::{Reader, Reading, Stop};
-use crate::facts::{Document, FactsFile, Kind, Unclear};
+use crate::facts::{Document, FactsFile, Kind, NOT_READ, Unclear};
 use crate::read::{self, Content};
 use crate::redact;
 use anyhow::{Context, Result, anyhow, ensure};
@@ -16,6 +16,8 @@ use std::path::Path;
 const TYPES: &[&str] = &[
     "pdf", "docx", "txt", "md", "jpg", "jpeg", "png", "webp", "gif", "heic",
 ];
+/// Documents that people have, but that the program can't read.
+const OTHER_TYPES: &[&str] = &["doc", "docm", "odt", "rtf", "pages", "tif", "tiff", "bmp"];
 /// More than this is probably the wrong folder, such as the home folder.
 pub const MAX_FILES: usize = 100;
 /// Files of any kind, because looking at a whole disk takes minutes.
@@ -24,7 +26,13 @@ const MAX_ENTRIES: usize = 20_000;
 /// Supported files in the folder and below, as paths relative to it. Hidden
 /// folders, links and our own results are left out.
 pub fn find(folder: &Path) -> Result<Vec<String>> {
+    Ok(list(folder)?.0)
+}
+
+/// The supported files, and documents of other types.
+fn list(folder: &Path) -> Result<(Vec<String>, Vec<String>)> {
     let mut found = Vec::new();
+    let mut others = Vec::new();
     let mut open = vec![folder.to_path_buf()];
     let mut seen = 0;
     while let Some(dir) = open.pop() {
@@ -45,12 +53,17 @@ pub fn find(folder: &Path) -> Result<Vec<String>> {
             }
             if kind.is_dir() {
                 open.push(entry.path());
-            } else if kind.is_file() && supported(&name) {
+            } else if kind.is_file() && (supported(&name) || is_type(&name, OTHER_TYPES)) {
                 let path = entry.path();
                 let relative = path.strip_prefix(folder)?.to_string_lossy();
-                found.push(relative.replace('\\', "/"));
+                let relative = relative.replace('\\', "/");
+                if supported(&name) {
+                    found.push(relative);
+                } else {
+                    others.push(relative);
+                }
                 ensure!(
-                    found.len() <= MAX_FILES,
+                    found.len() <= MAX_FILES && others.len() <= MAX_FILES,
                     "there are more than {MAX_FILES} documents in {}. Choose a smaller folder",
                     folder.display()
                 );
@@ -58,24 +71,51 @@ pub fn find(folder: &Path) -> Result<Vec<String>> {
         }
     }
     found.sort();
-    Ok(found)
+    others.sort();
+    // The user may have saved it as PDF and kept the old file.
+    let stem = |name: &str| {
+        Path::new(name)
+            .with_extension("")
+            .to_string_lossy()
+            .to_lowercase()
+    };
+    others.retain(|o| found.iter().all(|f| stem(f) != stem(o)));
+    Ok((found, others))
 }
 
 pub fn supported(name: &str) -> bool {
-    Path::new(name)
-        .extension()
-        .is_some_and(|e| TYPES.contains(&e.to_string_lossy().to_lowercase().as_str()))
+    is_type(name, TYPES)
+}
+
+fn is_type(name: &str, types: &[&str]) -> bool {
+    let path = Path::new(name);
+    // Word makes a file such as "~$lease.docx" while a document is open.
+    let lock = path
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with("~$"));
+    let ending = path.extension().map(|e| e.to_string_lossy().to_lowercase());
+    !lock && ending.is_some_and(|e| types.contains(&e.as_str()))
+}
+
+/// Becomes a question, so that nobody thinks the document was checked.
+fn other_type(file: &str) -> Document {
+    let ending = Path::new(file).extension().unwrap_or_default();
+    let ending = ending.to_string_lossy().to_lowercase();
+    not_read(
+        file,
+        &format!("the program can't read .{ending} files. Save it as PDF, and read again"),
+    )
 }
 
 /// Compares the documents in the folder with those that were read before.
 /// `everything` reads all of them again.
 pub fn plan(folder: &Path, everything: bool) -> Result<Plan> {
-    Ok(memory::plan(folder, find(folder)?, everything, false))
+    Ok(memory::plan(folder, list(folder)?, everything, false))
 }
 
 /// The same, but faster and only good enough to show it.
 pub fn look(folder: &Path) -> Result<Plan> {
-    Ok(memory::plan(folder, find(folder)?, false, true))
+    Ok(memory::plan(folder, list(folder)?, false, true))
 }
 
 /// New facts that aren't saved yet.
@@ -83,11 +123,12 @@ pub fn look(folder: &Path) -> Result<Plan> {
 pub struct Scanned {
     facts: FactsFile,
     documents: Vec<Known>,
+    others: Vec<String>,
 }
 
 impl Scanned {
     pub fn save(self, folder: &Path) -> Result<()> {
-        memory::save(folder, &self.facts, self.documents)
+        memory::save(folder, &self.facts, self.documents, self.others)
     }
 }
 
@@ -137,11 +178,13 @@ pub fn scan(
         d.amends = None;
         k.document = d;
     }
+    documents.extend(plan.others.iter().map(|name| other_type(name)));
     let mut facts = FactsFile { documents };
     redact::facts(&mut facts);
     Ok(Some(Scanned {
         facts,
         documents: known,
+        others: plan.others.clone(),
     }))
 }
 
@@ -284,7 +327,7 @@ fn not_read(file: &str, why: &str) -> Document {
         amends: None,
         facts: vec![],
         unclear: vec![Unclear {
-            obligation_id: "not-read".into(),
+            obligation_id: NOT_READ.into(),
             question: format!("This document wasn't read: {why}. Does it have a deadline?"),
             quote: String::new(),
             page: None,

@@ -1,6 +1,6 @@
 //! Removes ID numbers from text before it is saved, or reaches a report, calendar or letter.
 
-use crate::facts::{Document, FactType, FactsFile, Kind};
+use crate::facts::{Document, FactType, FactsFile, Kind, NOT_READ};
 use crate::lang::language;
 use regex::{Captures, Regex};
 use std::collections::HashMap;
@@ -118,9 +118,13 @@ pub fn facts(all: &mut FactsFile) -> bool {
     changed
 }
 
-/// ID documents, and documents that change one or are changed by one.
+/// ID documents, documents that change one or are changed by one, and documents that
+/// nobody has read, because they may be one.
 pub fn private(docs: &[Document]) -> Vec<bool> {
-    let mut private: Vec<bool> = docs.iter().map(|d| d.kind == Kind::Id).collect();
+    let mut private: Vec<bool> = docs
+        .iter()
+        .map(|d| d.kind == Kind::Id || unread(d))
+        .collect();
     loop {
         let before = private.clone();
         for (i, d) in docs.iter().enumerate() {
@@ -135,6 +139,10 @@ pub fn private(docs: &[Document]) -> Vec<bool> {
             return private;
         }
     }
+}
+
+fn unread(d: &Document) -> bool {
+    d.unclear.iter().any(|u| u.obligation_id == NOT_READ)
 }
 
 fn ids(d: &mut Document) -> impl Iterator<Item = &mut String> {
