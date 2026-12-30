@@ -183,6 +183,38 @@ impl Calculator<'_> {
             })
     }
 
+    /// An end date in the document that nobody reported, if the end was calculated from a
+    /// length and no term ends on that date.
+    fn unreported_end(&self, term: &Term<'_>) -> Option<Date> {
+        /// Enough for a contract that renews every month for decades.
+        const MAX_RENEWALS: i32 = 1000;
+        let end = FactType::EndDate;
+        if self.date(end).is_some() || self.date(FactType::ExpiryDate).is_some() {
+            return None;
+        }
+        let (source, _) = self.fact(FactType::Duration)?;
+        let renewals = match self.period(FactType::RenewalLength) {
+            Some(_) => MAX_RENEWALS,
+            None => 0,
+        };
+        let fits = |options: &[Date]| {
+            let last = options.iter().max();
+            (0..=renewals)
+                .map_while(|k| (term.end)(k).ok())
+                .take_while(|d| Some(d) <= last)
+                .any(|d| options.contains(&d))
+        };
+        // A letter with a new length replaces the original's end date.
+        self.g
+            .docs
+            .iter()
+            .filter(|i| *source == self.g.root || *i == source)
+            .flat_map(|i| &self.checked[*i].analysis.dates)
+            .filter(|d| d.class == date_class(end) && !fits(&d.options))
+            .map(|d| d.options[0])
+            .find(|d| !self.claimed(end, Value::Date(*d)))
+    }
+
     fn main(&self) -> Result<Draft> {
         let notice = self.period(FactType::NoticePeriod);
         let anchor = match self.fact(FactType::NoticeAnchor).map(|(_, f)| f.value) {
@@ -231,6 +263,12 @@ impl Calculator<'_> {
             && let Some(why) = self.other_start()
         {
             draft.check(why);
+        }
+        if let Some(other) = self.unreported_end(term) {
+            draft.check(format!(
+                "The document also gives {} as an end date, which doesn't fit the length. Check which one applies.",
+                show(other)
+            ));
         }
 
         let has_renewal = self.period(FactType::RenewalLength).is_some();
@@ -426,6 +464,14 @@ impl Calculator<'_> {
                         options: options.iter().map(|o| show(*o)).collect(),
                         about: About::Fact(f.fact_type),
                     });
+                }
+            }
+        }
+        // A notice period of "sixty" can't be used, but there is one.
+        if d.action != Action::TrialEnds {
+            for (_, f) in self.g.facts.iter().filter(|(_, f)| f.value.is_none()) {
+                if let Verdict::Unconfirmed(why) = &f.verdict {
+                    d.check(why.clone());
                 }
             }
         }
