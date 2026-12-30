@@ -5,7 +5,7 @@ mod group;
 
 use crate::answers::Answer;
 use crate::dates::Reminder;
-use crate::facts::{Document, FactType, FactsFile, Kind};
+use crate::facts::{Document, FactType, FactsFile};
 use crate::read::Source;
 use crate::redact;
 use crate::verify::Checked;
@@ -202,7 +202,7 @@ fn empty(d: &Document, private: bool, notes: Vec<String>) -> Outcome {
         id: hide(&d.file),
         file: d.file.clone(),
         private,
-        title: clean_title(d),
+        title: hide(&d.title),
         part: None,
         other_party: None,
         status: Status::Answer,
@@ -226,12 +226,4 @@ pub fn obligations(input: &FactsFile) -> Vec<(&Document, String)> {
     let docs = &input.documents;
     let groups = group::outline(docs);
     groups.into_iter().map(|g| (&docs[g.root], g.id)).collect()
-}
-
-fn clean_title(d: &Document) -> String {
-    if d.kind == Kind::Id {
-        redact::id_numbers(&d.title)
-    } else {
-        d.title.clone()
-    }
 }

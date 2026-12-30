@@ -1154,3 +1154,72 @@ fn what_gemini_refuses_is_a_question() {
     let sent = requests.lock().unwrap();
     assert!(sent[2].to_string().contains("image/png"));
 }
+
+#[test]
+fn files_that_cannot_be_read_are_never_skipped_without_a_word() {
+    let f = Folder::new("other-types");
+    f.file("gym.txt", GYM)
+        .file("lease.doc", "x")
+        .file("old/Loan.ODT", "x")
+        // Not documents, or not the user's.
+        .file("song.mp3", "x")
+        .file("~$gym.docx", "x")
+        .file("~$lease.doc", "x");
+    let (port, _) = ollama(vec![("GYM", says("stop", &gym_form().to_string()))]);
+    let (ok, text) = f.scan(port, &[]);
+    assert!(ok && text.contains("cancel by 30 Dec 2026"), "{text}");
+    for (name, ending) in [("lease.doc", ".doc"), ("old/Loan.ODT", ".odt")] {
+        assert!(text.contains(name), "{text}");
+        assert!(
+            text.contains(&format!("can't read {ending} files")),
+            "{text}"
+        );
+        assert!(f.read("lastsafeday/report.html").contains(name));
+    }
+    assert!(
+        text.contains("PDF") && !text.contains("~$") && !text.contains("mp3"),
+        "{text}"
+    );
+    assert!(!text.contains("Reading 2"), "{text}");
+    let before = f.read("facts.json");
+
+    // It says so again when nothing is new, without a model.
+    let (ok, text) = f.scan(9, &[]);
+    assert!(
+        ok && text.contains("Nothing new") && text.contains("lease.doc"),
+        "{text}"
+    );
+    assert_eq!(f.read("facts.json"), before);
+    // The user did what it said. The old file can stay.
+    f.file("old/loan.txt", GYM);
+    let (ok, text) = f.scan(port, &[]);
+    assert!(
+        ok && !text.contains("Loan.ODT") && text.contains("lease.doc"),
+        "{text}"
+    );
+    std::fs::remove_file(f.0.join("lease.doc")).unwrap();
+    let (_, text) = f.scan(9, &[]);
+    assert!(!text.contains("lease.doc"), "{text}");
+
+    // It may be an ID document, so a number in its name stays out of the report.
+    let f = Folder::new("unread-id");
+    f.file("my_passport_533380006.doc", "x")
+        .file("id-533380007.heic", "x");
+    let (ok, text) = f.scan(port, &[]);
+    assert!(ok && text.contains("my passport"), "{text}");
+    let report = f.read("lastsafeday/report.html");
+    assert!(!report.contains("53338000"), "{report}");
+
+    // Nothing else in the folder.
+    let f = Folder::new("only-other-types");
+    f.file("lease.rtf", "x");
+    let (ok, text) = f.scan(9, &[]);
+    assert!(
+        ok && text.contains("ANSWER") && text.contains("lease.rtf"),
+        "{text}"
+    );
+    let f = Folder::new("only-lock-files");
+    f.file("~$gym.docx", "x");
+    let (ok, text) = f.scan(9, &[]);
+    assert!(!ok && text.contains("there are no documents"), "{text}");
+}

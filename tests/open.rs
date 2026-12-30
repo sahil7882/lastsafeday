@@ -1502,3 +1502,58 @@ fn claude_reads_only_what_the_user_agreed_to() {
     let page = open.get("read").1;
     assert!(!page.contains("Send 1") && page.contains("free quota"));
 }
+
+#[test]
+fn files_that_cannot_be_read_are_listed_in_the_page() {
+    let (port, _) = ollama(vec![("ONE", says("stop", &guarantee("one")))]);
+    let open = Open::with_model(
+        &[
+            ("one.txt", GUARANTEE),
+            ("lease.doc", "x"),
+            ("~$one.docx", "x"),
+        ],
+        None,
+        port,
+    );
+    let own = format!("http://{}", open.host);
+    let page = open.get("read").1;
+    assert!(
+        page.contains("1 document to read") && page.contains("Read 1 document"),
+        "{page}"
+    );
+    assert!(page.contains("lease.doc <span>can&#39;t be read"), "{page}");
+    assert!(
+        page.contains("save it as PDF") && !page.contains("~$"),
+        "{page}"
+    );
+    open.post("read/start", "", &own);
+    wait(&open);
+    let page = open.get("read").1;
+    assert!(
+        page.contains("lease.doc") && !page.contains("Everything is read"),
+        "{page}"
+    );
+    assert!(page.contains("Nothing new to read"), "{page}");
+    assert!(open.get("").1.contains("lease.doc"));
+
+    // A new one needs no model, only new results.
+    std::fs::write(open.folder.join("loan.odt"), "x").unwrap();
+    assert!(open.get("").1.contains("Update the results"));
+    let page = open.get("read").1;
+    assert!(page.contains("The files have changed"), "{page}");
+    open.post("read/start", "", &own);
+    wait(&open);
+    assert!(open.get("").1.contains("loan.odt"));
+
+    // Only such files: there is nothing to read or to send.
+    let open = Open::new(&[("lease.doc", "x")], None);
+    let page = open.get("read").1;
+    assert!(
+        page.contains("lease.doc") && page.contains("Update the results"),
+        "{page}"
+    );
+    assert!(
+        !page.contains("0 document") && !page.contains("Read online"),
+        "{page}"
+    );
+}

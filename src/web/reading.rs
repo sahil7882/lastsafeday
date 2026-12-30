@@ -72,6 +72,8 @@ struct Page {
     added: Added,
     /// How many documents a service would get: the new ones, or all if none is new.
     count: usize,
+    /// How many documents the program can't read.
+    others: usize,
     /// Stands for the documents that are sent.
     agreed: String,
     services: Vec<Online>,
@@ -205,10 +207,7 @@ pub fn start(app: &Arc<App>, wish: Start) {
         return;
     }
     let plan = scan::plan(&app.folder(), everything).and_then(|plan| {
-        ensure!(
-            !plan.files.is_empty(),
-            "There are no documents in this folder."
-        );
+        ensure!(!plan.is_empty(), "There are no documents in this folder.");
         if let Some(model) = &wish.model {
             ensure!(
                 Service::of_model(model).is_some(),
@@ -345,6 +344,7 @@ pub fn page(app: &App, look: Chosen) -> Result<String> {
             .take()
             .unwrap_or_default(),
         count: 0,
+        others: 0,
         agreed: String::new(),
         services: services(app),
     };
@@ -366,7 +366,9 @@ pub fn page(app: &App, look: Chosen) -> Result<String> {
     } else {
         match scan::look(&app.folder()) {
             Ok(plan) => {
-                page.known = plan.known;
+                // Without anything to read, there are only results to make.
+                page.known = plan.known || plan.files.is_empty() && !plan.others.is_empty();
+                page.others = plan.others.len();
                 page.new = plan.to_read().count();
                 page.agreed = plan.agreement();
                 page.moved = page.new == 0 && plan.outdated();
@@ -374,6 +376,11 @@ pub fn page(app: &App, look: Chosen) -> Result<String> {
                     0 => plan.files.len(),
                     n => n,
                 };
+                let others = plan.others.into_iter().map(|name| File {
+                    name,
+                    state: "",
+                    word: "can't be read",
+                });
                 let mut files = plan.files;
                 // What has to be read comes first.
                 files.sort_by_key(|f| f.state == FileState::Read);
@@ -392,7 +399,7 @@ pub fn page(app: &App, look: Chosen) -> Result<String> {
                         FileState::Read => "read",
                     },
                 });
-                page.files = files.collect();
+                page.files = files.chain(others).collect();
             }
             Err(e) => note = format!("{e:#}"),
         }

@@ -93,7 +93,8 @@ lastsafeday scan ~/Documents/contracts --with claude
 
 It lists the documents and asks before it sends them. For another model, add `--model`, such as `--model claude-opus-5-6`.
 
-To read all documents again, add `--replace`. Save HEIC photos as JPEG first.
+To read all documents again, add `--replace`. Save HEIC photos as JPEG first, and
+other documents, such as `.doc` or `.odt`, as PDF.
 
 ## See the results
 
