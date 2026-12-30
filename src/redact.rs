@@ -27,6 +27,16 @@ static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
 /// For ID documents: hides anything with six or more letters and digits that
 /// contains at least four digits, except dates.
 pub fn id_numbers(s: &str) -> String {
+    // "passport_123456789.pdf": the pattern takes an underscore for a letter.
+    if s.contains('_') {
+        let spaced = s.replace('_', " ");
+        let hidden = id_numbers(&spaced);
+        return if hidden == spaced {
+            s.to_string()
+        } else {
+            hidden
+        };
+    }
     let s = MACHINE_LINE.replace_all(s, |c: &Captures<'_>| {
         if c[0].contains("<<") || c[0].len() >= 15 {
             HIDDEN.to_string()
@@ -179,6 +189,7 @@ mod tests {
             ("No HX 4471 2290 expires 2031-05-02", "4471"),
             ("ID 123-45-6789 valid until 02.05.2031", "6789"),
             ("Nr. L01X00T47 gültig bis 02.05.2031", "L01X00T47"),
+            ("my_passport_123456789.pdf", "123456789"),
             (
                 "P<GBREXAMPLE<<ALEX<<<<<<<<<<<<<<<<<<<<<<<<<<\n1234567890GBR9001011M3105022<<<<<<<<<<<<<<04",
                 "1234567890",
@@ -193,6 +204,8 @@ mod tests {
             "expires 2031-05-02",
             "until 02.05.2031",
             "Expiry 02 05 2031",
+            "Signed: ____ 2 May 2031",
+            "my_passport_2031-05-02.pdf",
         ] {
             assert_eq!(id_numbers(keep), keep);
         }

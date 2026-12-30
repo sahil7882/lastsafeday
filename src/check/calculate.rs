@@ -69,6 +69,8 @@ pub(super) struct Calculator<'a> {
     pub(super) groups: &'a [Group<'a>],
     pub(super) today: Date,
     pub(super) mixed: bool,
+    /// About an ID document.
+    pub(super) private: bool,
 }
 
 impl Calculator<'_> {
@@ -434,9 +436,8 @@ impl Calculator<'_> {
 
     fn finish(&self, mut d: Draft) -> Outcome {
         let doc = &self.docs[self.g.root];
-        let id_doc = self.g.docs.iter().any(|i| self.docs[*i].kind == Kind::Id);
         let hide = |s: &str| {
-            if id_doc {
+            if self.private {
                 redact::id_numbers(s)
             } else {
                 s.to_string()
@@ -581,6 +582,7 @@ impl Calculator<'_> {
         let mut o = Outcome {
             id: hide(&self.g.id),
             file: doc.file.clone(),
+            private: self.private,
             title,
             part: None,
             other_party: party

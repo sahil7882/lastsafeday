@@ -590,3 +590,104 @@ fn the_readme_is_right() {
         }
     }
 }
+
+/// The ids of the calendar events, in order.
+fn event_ids(f: &Folder) -> Vec<String> {
+    let calendar = f.output("deadlines.ics").replace("\r\n ", "");
+    let ids = calendar.lines().filter_map(|l| l.strip_prefix("UID:"));
+    ids.map(str::to_string).collect()
+}
+
+#[test]
+fn every_event_in_the_calendar_has_its_own_id() {
+    let f = Folder::new("event-ids");
+    let folder = "a-long-name-for-a-folder-with-insurance/and-another-long-one-below-it";
+    std::fs::create_dir_all(f.0.join(folder)).unwrap();
+    let file = format!("{folder}/covers.txt");
+    let lines = [
+        "Home cover ends on 1 May 2027.",
+        "Car cover ends on 1 June 2027.",
+    ];
+    let fact = |id: &str, value: &str, quote: &str| json!({"obligation_id": id, "type": "end_date", "value": value, "quote": quote});
+    f.file(&file, &lines.join("\n\n")).facts(json!([{
+        "file": file, "kind": "insurance", "title": "Covers", "language": "en",
+        "facts": [fact("home", "2027-05-01", lines[0]), fact("car", "2027-06-01", lines[1])]
+    }]));
+    f.check("2026-12-23");
+    let before = event_ids(&f);
+    assert_eq!(before.len(), 6, "{before:?}");
+
+    // Names that differ only in signs or at the end.
+    let long = "A long name for a reminder that goes on and on until the very end";
+    let folder = f.0.to_str().unwrap();
+    for name in [
+        "Card 1",
+        "Card #1",
+        &format!("{long} one"),
+        &format!("{long} two"),
+    ] {
+        let (ok, text) = f.run(&[
+            "add",
+            name,
+            "2027-04-01",
+            "--folder",
+            folder,
+            "--today",
+            "2026-12-23",
+        ]);
+        assert!(ok, "{text}");
+    }
+    let all = event_ids(&f);
+    assert_eq!(all.len(), 6 + 4 * 3, "{all:?}");
+    let mut different = all.clone();
+    different.sort();
+    different.dedup();
+    assert_eq!(different.len(), all.len(), "{all:?}");
+    // Importing the file again updates the events that were there.
+    assert!(
+        before.iter().all(|id| all.contains(id)),
+        "{before:?}\n{all:?}"
+    );
+}
+
+#[test]
+fn an_id_number_in_a_file_name_is_not_in_files_that_people_share() {
+    let f = Folder::new("id-file-name");
+    let line = "Date of expiry 2 May 2031";
+    let names = [
+        "passport-533380006.txt",
+        "passport_533380007.txt",
+        "scan_533380008.jpg",
+        "old_533380009.txt",
+    ];
+    let documents = names.map(|name| {
+        f.file(name, line);
+        let fact = json!({"obligation_id": "passport", "type": "expiry_date", "value": "2031-05-02", "quote": line});
+        let facts = if name.starts_with("old") { json!([]) } else { json!([fact]) };
+        json!({"file": name, "kind": "id", "title": "Passport", "language": "en", "facts": facts})
+    });
+    f.facts(json!(documents));
+    f.check("2026-12-23");
+    let calendar = f.output("deadlines.ics").replace("\r\n ", "");
+    for shared in [&calendar, &f.output("report.html")] {
+        assert!(!shared.contains("53338000"), "{shared}");
+    }
+    assert!(f.output("report.html").contains("[number removed]"));
+    // Without the numbers the names are the same, but the events aren't.
+    let mut ids = event_ids(&f);
+    let all = ids.len();
+    assert!(all >= 3, "{ids:?}");
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), all);
+
+    // Other documents keep their name, so that they can be found.
+    let f = Folder::new("other-file-name");
+    let line = "The policy expires on 28 February 2027.";
+    f.file("policy-533380006.txt", line).facts(json!([{
+        "file": "policy-533380006.txt", "kind": "insurance", "title": "Policy", "language": "en",
+        "facts": [{"obligation_id": "p", "type": "expiry_date", "value": "2027-02-28", "quote": line}]
+    }]));
+    f.check("2026-12-23");
+    assert!(f.output("report.html").contains("policy-533380006.txt"));
+}

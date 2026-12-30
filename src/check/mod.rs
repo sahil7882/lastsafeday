@@ -79,6 +79,8 @@ pub struct Evidence {
 pub struct Outcome {
     pub id: String,
     pub file: String,
+    /// About an ID document, so its file name may have an ID number.
+    pub private: bool,
     pub title: String,
     /// Tells apart results with the same title, such as two contracts in one document.
     pub part: Option<String>,
@@ -113,6 +115,7 @@ pub fn run(
     let mixed: Vec<bool> = (0..groups.len())
         .map(|i| group::mixed_up(&groups, i))
         .collect();
+    let private = redact::private(docs);
     let mut out = Vec::new();
     for (i, g) in groups.iter().enumerate() {
         let c = Calculator {
@@ -122,6 +125,7 @@ pub fn run(
             groups: &groups,
             today,
             mixed: mixed[i],
+            private: private[g.root],
         };
         out.extend(c.outcomes());
     }
@@ -129,6 +133,7 @@ pub fn run(
         if !groups.iter().any(|g| g.docs.contains(&i)) {
             out.push(empty(
                 d,
+                private[i],
                 checked[i]
                     .problem
                     .clone()
@@ -166,6 +171,15 @@ impl Outcome {
         }
     }
 
+    /// The name of a document for files that people share, such as the calendar.
+    pub fn public_name(&self, file: &str) -> String {
+        if self.private {
+            redact::id_numbers(file)
+        } else {
+            file.to_string()
+        }
+    }
+
     pub fn full_title(&self) -> String {
         match &self.part {
             Some(part) => format!("{} ({part})", self.title),
@@ -174,12 +188,20 @@ impl Outcome {
     }
 }
 
-fn empty(d: &Document, notes: Vec<String>) -> Outcome {
+fn empty(d: &Document, private: bool, notes: Vec<String>) -> Outcome {
+    let hide = |s: &str| {
+        if private {
+            redact::id_numbers(s)
+        } else {
+            s.to_string()
+        }
+    };
     let text =
         "No deadline was found. Is there an end date, expiry date or notice period?".to_string();
     Outcome {
-        id: d.file.clone(),
+        id: hide(&d.file),
         file: d.file.clone(),
+        private,
         title: clean_title(d),
         part: None,
         other_party: None,
@@ -188,7 +210,7 @@ fn empty(d: &Document, notes: Vec<String>) -> Outcome {
         date: None,
         term_end: None,
         notice_by: None,
-        notes,
+        notes: notes.iter().map(|n| hide(n)).collect(),
         question: Some(Question {
             text,
             options: vec![],
