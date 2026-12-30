@@ -1,5 +1,6 @@
 //! Date rules and edge cases. The expected dates were worked out separately.
 
+use jiff::ToSpan;
 use jiff::civil::{Date, date};
 use lastsafeday::dates::*;
 
@@ -312,4 +313,46 @@ fn absurd_periods_are_errors_not_panics() {
     assert!(notice_deadline(date(2026, 3, 1), Period::new(i32::MAX, Unit::BusinessDays)).is_err());
     assert!(term_end(date(2026, 3, 1), months(0), None, 0).is_err());
     assert!(end_if_given(date(2026, 3, 1), days(-5), Anchor::AnyTime).is_err());
+}
+
+/// Day by day, as someone would count on a calendar.
+fn counted(mut d: Date, n: i32, step: i32) -> Date {
+    use jiff::civil::Weekday::{Saturday, Sunday};
+    let mut left = n;
+    while left > 0 {
+        d = d.checked_add(step.days()).unwrap();
+        if !matches!(d.weekday(), Saturday | Sunday) {
+            left -= 1;
+        }
+    }
+    d
+}
+
+#[test]
+fn business_days_are_the_same_as_counted_one_by_one() {
+    // Every day of two weeks, so that weekends come at every place.
+    for day in 1..=14 {
+        let from = date(2026, 6, day);
+        for n in (1..=40).chain([99, 100, 101, 261, 1000]) {
+            let p = Period::new(n, Unit::BusinessDays);
+            assert_eq!(
+                notice_deadline(from, p).unwrap(),
+                counted(from, n, -1),
+                "{from} {n}"
+            );
+            let end = end_if_given(from, p, Anchor::AnyTime).unwrap();
+            assert_eq!(end, counted(from, n, 1), "{from} {n}");
+        }
+    }
+}
+
+#[test]
+fn old_contracts_that_renew_often_are_quick() {
+    let started = std::time::Instant::now();
+    let p = |n| Period::new(n, Unit::BusinessDays);
+    let today = date(2026, 12, 23);
+    let next = next_notice_deadline(date(1700, 1, 1), p(1), Some(p(1)), p(5), today);
+    assert_eq!(next.unwrap().unwrap().deadline, today);
+    // It took more than a minute. This is far from the limit on a slow computer.
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
 }

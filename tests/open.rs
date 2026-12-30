@@ -1557,3 +1557,40 @@ fn files_that_cannot_be_read_are_listed_in_the_page() {
         "{page}"
     );
 }
+
+#[test]
+fn changes_are_counted_without_reading_every_document() {
+    let (port, _) = ollama(vec![("ONE", says("stop", &guarantee("one")))]);
+    let open = Open::with_model(&[("one.txt", GUARANTEE)], None, port);
+    let own = format!("http://{}", open.host);
+    let file = |name: &str| open.folder.join(name);
+    let count = || {
+        let page = open.get("").1;
+        let known = [
+            "1 new document",
+            "1 changed document",
+            "2 documents to read",
+            "Update the results",
+        ];
+        known
+            .into_iter()
+            .find(|k| page.contains(k))
+            .unwrap_or("nothing")
+    };
+    open.post("read/start", "", &own);
+    wait(&open);
+    assert_eq!(count(), "nothing");
+    // Another size, and the same size.
+    std::fs::write(file("one.txt"), format!("{GUARANTEE} More.")).unwrap();
+    assert_eq!(count(), "1 changed document");
+    std::fs::write(file("one.txt"), GUARANTEE.replace("2027", "2028")).unwrap();
+    assert_eq!(count(), "1 changed document");
+    // The same document again, with a new time and under a new name.
+    std::fs::write(file("one.txt"), GUARANTEE).unwrap();
+    assert_eq!(count(), "nothing");
+    std::fs::write(file("two.txt"), "x").unwrap();
+    assert_eq!(count(), "1 new document");
+    std::fs::remove_file(file("two.txt")).unwrap();
+    std::fs::rename(file("one.txt"), file("new.txt")).unwrap();
+    assert_eq!(count(), "Update the results");
+}

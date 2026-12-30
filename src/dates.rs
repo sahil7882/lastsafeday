@@ -117,6 +117,13 @@ fn weekend(d: Date) -> bool {
 fn step_business_days(mut d: Date, n: i32, step: i32) -> Result<Date> {
     let mut left = n;
     while left > 0 {
+        if left > 5 && !weekend(d) {
+            // From a weekday, five business days are always a whole week.
+            let weeks = left / 5;
+            d = d.checked_add((step * weeks * 7).days())?;
+            left -= weeks * 5;
+            continue;
+        }
         d = d.checked_add(step.days())?;
         if !weekend(d) {
             left -= 1;

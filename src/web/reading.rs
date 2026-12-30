@@ -292,7 +292,7 @@ pub fn link(app: &App, facts: Option<&FactsFile>) -> (String, String) {
         let (n, all) = (p.done + 1, p.all);
         return (format!("Reading {n} of {all}"), format!("{n}/{all}"));
     }
-    let Ok(plan) = scan::look(&app.folder()) else {
+    let Ok(plan) = scan::count(&app.folder()) else {
         return Default::default();
     };
     let count = |s| plan.files.iter().filter(|f| f.state == s).count();

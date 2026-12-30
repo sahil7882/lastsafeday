@@ -9,8 +9,8 @@ use crate::facts::{Document, FactsFile, Kind, NOT_READ, Unclear};
 use crate::read::{self, Content};
 use crate::redact;
 use anyhow::{Context, Result, anyhow, ensure};
-use memory::Known;
 pub use memory::{File, Plan, State};
+use memory::{Known, Look};
 use std::path::Path;
 
 const TYPES: &[&str] = &[
@@ -110,12 +110,18 @@ fn other_type(file: &str) -> Document {
 /// Compares the documents in the folder with those that were read before.
 /// `everything` reads all of them again.
 pub fn plan(folder: &Path, everything: bool) -> Result<Plan> {
-    Ok(memory::plan(folder, list(folder)?, everything, false))
+    Ok(memory::plan(folder, list(folder)?, everything, Look::Whole))
 }
 
 /// The same, but faster and only good enough to show it.
 pub fn look(folder: &Path) -> Result<Plan> {
-    Ok(memory::plan(folder, list(folder)?, false, true))
+    Ok(memory::plan(folder, list(folder)?, false, Look::Quick))
+}
+
+/// The same, but only good enough to count the documents. It must not be used to read
+/// them.
+pub fn count(folder: &Path) -> Result<Plan> {
+    Ok(memory::plan(folder, list(folder)?, false, Look::Count))
 }
 
 /// New facts that aren't saved yet.
