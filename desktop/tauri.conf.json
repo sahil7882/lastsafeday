@@ -1,0 +1,5 @@
+{
+  "productName": "lastsafeday",
+  "identifier": "io.github.sahil7882.lastsafeday",
+  "bundle": { "icon": ["icons/icon.ico"] }
+}

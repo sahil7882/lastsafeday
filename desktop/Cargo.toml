@@ -1,0 +1,28 @@
+[package]
+name = "lastsafeday-desktop"
+version = "0.1.1"
+edition = "2024"
+rust-version = "1.97.1"
+description = "The lastsafeday page in its own window"
+repository = "https://github.com/sahil7882/lastsafeday"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow = "1"
+jiff = "1"
+lastsafeday = { path = ".." }
+rfd = { version = "0.18", default-features = false }
+# Exact, because the window's safety depends on how it handles addresses.
+tauri = "=2.13.1"
+
+[build-dependencies]
+tauri-build = "=2.8.1"
+
+# Needs the main thread, which the usual test runner doesn't give.
+[[test]]
+name = "window"
+harness = false
+
+[lints]
+workspace = true
