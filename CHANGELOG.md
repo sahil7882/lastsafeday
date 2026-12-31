@@ -4,6 +4,8 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
 
 ## Unreleased
 
+- **A Windows app with an installer:** the page in its own window, with an icon in the Start menu. It needs no administrator rights.
+  It isn't signed yet, so Windows may warn you the first time. Removing the app never touches your documents, answers or reminders.
 - **See your deadlines in the browser:** `lastsafeday open FOLDER` shows what comes next, a calendar, and each result
   next to its document, with the sentence it is based on marked. You can read documents with a model on your computer
   there, answer the program's questions, and see what each answer leads to first. You can also add a reminder

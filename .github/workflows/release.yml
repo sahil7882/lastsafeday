@@ -22,11 +22,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: The tag, Cargo.toml and CHANGELOG.md agree
+      - name: The tag, both versions and CHANGELOG.md agree
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
           awk -v v="## $version" 'index($0, "## ") == 1 { on = ($0 == v || index($0, v " ") == 1); next } on' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no text for $version"; exit 1; }
+          grep -qx "version = \"$version\"" desktop/Cargo.toml || { echo "desktop/Cargo.toml has another version"; exit 1; }
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "The tag isn't v$version"; exit 1; }
             git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "The tag isn't on main"; exit 1; }
@@ -36,12 +37,14 @@ jobs:
           tool: cargo-about@0.9.3
       # Fails if a dependency has a licence that isn't in about.toml.
       - run: cargo about generate --locked --fail about.hbs -o THIRD-PARTY-LICENSES.txt
+      - run: cargo about generate --locked --fail -m desktop/Cargo.toml -c desktop/about.toml about.hbs -o THIRD-PARTY-LICENSES-desktop.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: texts
           path: |
             notes.md
             THIRD-PARTY-LICENSES.txt
+            THIRD-PARTY-LICENSES-desktop.txt
           if-no-files-found: error
 
   build:
@@ -54,7 +57,7 @@ jobs:
           # musl makes one file that runs on every Linux distribution.
           - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       TARGETS: ${{ matrix.target }}
     steps: &steps
@@ -97,6 +100,24 @@ jobs:
             fi
           done
           ls -l dist
+      - name: Build the installer of the desktop app, and try it
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          # The same version as `tauri` in desktop/Cargo.toml.
+          TAURI: https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/cargo-tauri-x86_64-pc-windows-msvc.zip
+          TAURI_SHA256: b4ecddd30c3150e0c9ca829a2b65d8c56e03adfb94bb9bb2437cafb2c0b32f3c
+        run: |
+          tool=$(mktemp -d)
+          curl -sSfL --retry 3 -o "$tool/tauri.zip" "$TAURI"
+          echo "$TAURI_SHA256  $tool/tauri.zip" | sha256sum -c
+          7z x -o"$tool" "$tool/tauri.zip" > /dev/null
+          export RUSTFLAGS="-C target-feature=+crt-static"
+          (cd desktop && "$tool/cargo-tauri.exe" build --ci --config installer.json --target "$TARGETS" -- --locked)
+          out="target/$TARGETS/release"
+          if grep -qai 'vcruntime140' "$out/lastsafeday-desktop.exe"; then echo "It needs the Visual C++ runtime"; exit 1; fi
+          cp "$out"/bundle/nsis/*-setup.exe dist/lastsafeday-windows-setup.exe
+          powershell -NoProfile -ExecutionPolicy Bypass -File desktop/tests/installer.ps1 -Setup dist/lastsafeday-windows-setup.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-${{ runner.os }}
