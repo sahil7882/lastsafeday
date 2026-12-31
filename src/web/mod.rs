@@ -34,7 +34,6 @@ use reading::Reading;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
-use std::thread::JoinHandle;
 use std::time::SystemTime;
 use theme::{Chosen, Theme};
 use tokio::net::TcpListener;
@@ -126,12 +125,13 @@ pub fn serve(
     Ok(())
 }
 
-/// The page while the desktop app shows it. It ends when this is dropped.
+/// The page while the desktop app shows it. It ends when this is dropped, without
+/// waiting for a page that is still being made: with large documents, that takes long.
 pub struct Server {
     pub address: String,
     app: Arc<App>,
-    stop: Option<oneshot::Sender<()>>,
-    thread: Option<JoinHandle<()>>,
+    /// The page ends when this is gone.
+    _stop: oneshot::Sender<()>,
 }
 
 /// Shows the page like `serve`, but next to the rest of the program.
@@ -145,7 +145,7 @@ pub fn start(
     let address = app.address();
     let (stop, stopped) = oneshot::channel();
     let shown = Arc::clone(&app);
-    let thread = std::thread::Builder::new().spawn(move || {
+    std::thread::Builder::new().spawn(move || {
         runtime.block_on(async {
             tokio::select! {
                 _ = axum::serve(listener, routes(shown)) => {}
@@ -158,8 +158,7 @@ pub fn start(
     Ok(Server {
         address,
         app,
-        stop: Some(stop),
-        thread: Some(thread),
+        _stop: stop,
     })
 }
 
@@ -174,18 +173,6 @@ impl Server {
 impl std::fmt::Debug for Server {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Server").finish_non_exhaustive()
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        // Both only fail if the page has ended already.
-        if let Some(stop) = self.stop.take() {
-            let _ = stop.send(());
-        }
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
     }
 }
 
@@ -679,7 +666,30 @@ mod tests {
         assert_eq!(&reply, b"HTTP/1.1 404");
 
         drop(server);
-        assert!(TcpStream::connect(&host).is_err());
+        let limit = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while TcpStream::connect(&host).is_ok() {
+            assert!(std::time::Instant::now() < limit, "it never ended");
+        }
+    }
+
+    #[test]
+    fn closing_never_waits_for_a_slow_page() {
+        // Asking for the day takes as long as checking large documents.
+        let (busy, is_busy) = std::sync::mpsc::channel();
+        let today = Box::new(move || {
+            busy.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            crate::demo::TODAY
+        });
+        let server = start(Some(std::env::temp_dir()), today, String::new(), 9).unwrap();
+        let (host, path) = server.address["http://".len()..].split_once('/').unwrap();
+        let mut browser = TcpStream::connect(host).unwrap();
+        write!(browser, "GET /{path} HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
+        is_busy.recv().unwrap();
+
+        let start = std::time::Instant::now();
+        drop(server);
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
     }
 
     #[test]

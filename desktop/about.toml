@@ -1,0 +1,7 @@
+# Licences that the desktop app may have besides those in ../about.toml: MPL-2.0, for a few small libraries of Tauri.
+# It asks for the licence text and a way to the source code, which THIRD-PARTY-LICENSES.txt has.
+accepted = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "Unicode-3.0", "ISC", "CDLA-Permissive-2.0", "MPL-2.0"]
+targets = ["x86_64-pc-windows-msvc"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+private = { ignore = true }

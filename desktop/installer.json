@@ -1,0 +1,18 @@
+{
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Sahil",
+    "homepage": "https://github.com/sahil7882/lastsafeday",
+    "shortDescription": "Finds the last safe day to act in your paperwork",
+    "resources": { "../LICENSE": "LICENSE.txt", "../THIRD-PARTY-LICENSES-desktop.txt": "THIRD-PARTY-LICENSES.txt" },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "installer.nsh"
+      }
+    }
+  }
+}
