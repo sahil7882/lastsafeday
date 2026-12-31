@@ -4,9 +4,12 @@
 //! goes to another address and reaches no other computer, and the page can't use any
 //! of Tauri's commands: there is no capability file that allows one.
 
+use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::webview::{DownloadEvent, NewWindowResponse, WebviewWindow, WebviewWindowBuilder};
-use tauri::{App, Context, Url, WebviewUrl};
+use tauri::{App, Context, Url, WebviewUrl, WindowEvent};
 
 /// Edge sends a request while it still asks `on_navigation` if it may, so refusing
 /// there is too late. The page needs no other computer: the server reads online.
@@ -25,6 +28,13 @@ pub fn context() -> Context {
 
 /// Shows the page at this address.
 pub fn open(app: &App, address: &str) -> anyhow::Result<WebviewWindow> {
+    // Tauri would show its own message, and ours after it.
+    anyhow::ensure!(
+        !cfg!(windows) || tauri::webview_version().is_ok(),
+        "WebView2 is missing on this computer. It is a part of Microsoft Edge that shows the window. Install the \
+         “Evergreen” version from Microsoft, then start lastsafeday again:\n\n\
+         https://developer.microsoft.com/microsoft-edge/webview2/"
+    );
     let address: Url = address.parse()?;
     let own = address.origin();
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(address))
@@ -59,6 +69,66 @@ pub fn open(app: &App, address: &str) -> anyhow::Result<WebviewWindow> {
         })
         .build()?;
     Ok(window)
+}
+
+/// Closing the window while documents are read would lose what was read so far, so
+/// `sure` is asked first.
+pub fn guard_reading(
+    window: &WebviewWindow,
+    is_reading: impl Fn() -> bool + Send + 'static,
+    sure: impl Fn(&WebviewWindow) -> bool + Send + Sync + 'static,
+) {
+    let asking = Arc::new(AtomicBool::new(false));
+    let sure = Arc::new(sure);
+    let own = window.clone();
+    window.on_window_event(move |event| {
+        let WindowEvent::CloseRequested { api, .. } = event else {
+            return;
+        };
+        if !is_reading() {
+            return;
+        }
+        api.prevent_close();
+        if asking.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // The window goes on behind the question, and shows how far it is.
+        let (asking, sure, own) = (Arc::clone(&asking), Arc::clone(&sure), own.clone());
+        std::thread::spawn(move || {
+            let close = sure(&own);
+            asking.store(false, Ordering::SeqCst);
+            if close {
+                // Fails only if it is closed already.
+                let _ = own.destroy();
+            }
+        });
+    });
+}
+
+/// Asks the user if the window should close although documents are read.
+pub fn close_anyway(window: &WebviewWindow) -> bool {
+    const CLOSE: &str = "Stop and close";
+    let answer = MessageDialog::new()
+        .set_parent(window)
+        .set_level(MessageLevel::Warning)
+        .set_title("lastsafeday")
+        .set_description(
+            "Your documents are still being read. If you close the window now, nothing from this reading is saved. \
+             Your earlier results stay.",
+        )
+        // The first one is chosen with Enter.
+        .set_buttons(MessageButtons::OkCancelCustom("Keep reading".into(), CLOSE.into()))
+        .show();
+    matches!(answer, MessageDialogResult::Custom(button) if button == CLOSE)
+}
+
+/// Says why there is no window. There is no terminal that could show it.
+pub fn explain(problem: &anyhow::Error) {
+    MessageDialog::new()
+        .set_level(MessageLevel::Error)
+        .set_title("lastsafeday can't start")
+        .set_description(format!("{problem:#}"))
+        .show();
 }
 
 /// The browser part adds " (1)" to a name that is taken. The user is asked anyway,

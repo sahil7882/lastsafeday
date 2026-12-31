@@ -138,6 +138,10 @@ impl Reading {
         self.stop.store(true, Ordering::Relaxed);
     }
 
+    pub fn is_running(&self) -> bool {
+        matches!(*self.state(), State::Running { .. })
+    }
+
     /// Does something that must not happen while documents are read.
     pub fn pause(&self, work: impl FnOnce()) -> Result<()> {
         let mut state = self.state();

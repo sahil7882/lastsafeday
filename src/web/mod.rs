@@ -127,9 +127,9 @@ pub fn serve(
 }
 
 /// The page while the desktop app shows it. It ends when this is dropped.
-#[derive(Debug)]
 pub struct Server {
     pub address: String,
+    app: Arc<App>,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -144,10 +144,11 @@ pub fn start(
     let (runtime, listener, app) = prepare(folder, today, model, port)?;
     let address = app.address();
     let (stop, stopped) = oneshot::channel();
+    let shown = Arc::clone(&app);
     let thread = std::thread::Builder::new().spawn(move || {
         runtime.block_on(async {
             tokio::select! {
-                _ = axum::serve(listener, routes(app)) => {}
+                _ = axum::serve(listener, routes(shown)) => {}
                 _ = stopped => {}
             }
         });
@@ -156,9 +157,24 @@ pub fn start(
     })?;
     Ok(Server {
         address,
+        app,
         stop: Some(stop),
         thread: Some(thread),
     })
+}
+
+impl Server {
+    /// Documents are being read. Nothing of that is saved if the program ends now.
+    pub fn is_reading(&self) -> bool {
+        self.app.reading.is_running()
+    }
+}
+
+// The rest has the secret, and the contents of documents.
+impl std::fmt::Debug for Server {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Server").finish_non_exhaustive()
+    }
 }
 
 impl Drop for Server {
@@ -664,5 +680,33 @@ mod tests {
 
         drop(server);
         assert!(TcpStream::connect(&host).is_err());
+    }
+
+    #[test]
+    fn the_app_knows_when_documents_are_read() {
+        // Stands for Ollama, and lets the program wait for the first answer.
+        let model = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = model.local_addr().unwrap().port();
+        let parent = std::env::temp_dir().join(format!("lastsafeday-read-{}", std::process::id()));
+        std::fs::create_dir_all(&parent).unwrap();
+        let folder = crate::demo::write(&parent).unwrap();
+        let folder = folder.parent().map(Path::to_path_buf);
+        let today = Box::new(|| crate::demo::TODAY);
+        let server = start(folder, today, "none".into(), port).unwrap();
+        assert!(!server.is_reading());
+
+        let all = serde_json::from_str(r#"{"all": "1"}"#).unwrap();
+        reading::start(&server.app, all);
+        assert!(server.is_reading());
+
+        // No answer from the model ends it.
+        drop(model);
+        let limit = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while server.is_reading() {
+            assert!(std::time::Instant::now() < limit, "it never ended");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        drop(server);
+        std::fs::remove_dir_all(&parent).unwrap();
     }
 }
