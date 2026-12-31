@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
-use tauri::{RunEvent, WebviewWindow};
+use tauri::{Manager, RunEvent, WebviewWindow};
 
 fn main() {
     let parent = std::env::temp_dir().join(format!("lastsafeday-window-{}", std::process::id()));
@@ -27,7 +27,10 @@ fn main() {
             let window = lastsafeday_desktop::open(app, &address)?;
             let app = app.handle().clone();
             std::thread::spawn(move || {
-                let checks = std::panic::AssertUnwindSafe(|| the_window_stays_on_the_page(&window));
+                let checks = std::panic::AssertUnwindSafe(|| {
+                    the_window_stays_on_the_page(&window);
+                    it_asks_before_it_stops_reading(&window);
+                });
                 app.exit(std::panic::catch_unwind(checks).map_or(1, |()| 0));
             });
             Ok(())
@@ -36,9 +39,16 @@ fn main() {
         .unwrap();
     let mut server = Some(server);
     app.run(move |_, event| {
-        if let RunEvent::Exit = event {
-            drop(server.take());
-            let _ = std::fs::remove_dir_all(&parent);
+        match event {
+            // The last window is closed, but the checks haven't ended.
+            RunEvent::ExitRequested {
+                code: None, api, ..
+            } => api.prevent_exit(),
+            RunEvent::Exit => {
+                drop(server.take());
+                let _ = std::fs::remove_dir_all(&parent);
+            }
+            _ => {}
         }
     });
 }
@@ -89,6 +99,31 @@ fn the_window_stays_on_the_page(window: &WebviewWindow) {
     TcpStream::connect(site.trim_start_matches("http://").trim_end_matches('/')).unwrap();
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(visits.load(Ordering::SeqCst), 1);
+}
+
+fn it_asks_before_it_stops_reading(window: &WebviewWindow) {
+    let questions = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&questions);
+    lastsafeday_desktop::guard_reading(
+        window,
+        || true,
+        // The second time, the user wants to close it.
+        move |_| {
+            std::thread::sleep(Duration::from_millis(300));
+            count.fetch_add(1, Ordering::SeqCst) == 1
+        },
+    );
+    // Pressed twice, but there is one question.
+    window.close().unwrap();
+    window.close().unwrap();
+    std::thread::sleep(Duration::from_millis(900));
+    assert_eq!(questions.load(Ordering::SeqCst), 1);
+    assert!(ask(window, "location.href").contains("/files"));
+
+    window.close().unwrap();
+    std::thread::sleep(Duration::from_millis(900));
+    assert_eq!(questions.load(Ordering::SeqCst), 2);
+    assert!(window.app_handle().webview_windows().is_empty());
 }
 
 fn ask(window: &WebviewWindow, script: &str) -> String {

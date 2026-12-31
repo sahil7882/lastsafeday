@@ -12,9 +12,11 @@ publish = false
 anyhow = "1"
 jiff = "1"
 lastsafeday = { path = ".." }
-rfd = { version = "0.18", default-features = false }
+# The feature is for buttons with our own words.
+rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
 # Exact, because the window's safety depends on how it handles addresses.
 tauri = "=2.13.1"
+tauri-plugin-single-instance = "2.5"
 
 [build-dependencies]
 tauri-build = "=2.8.1"
