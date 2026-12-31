@@ -16,6 +16,7 @@ pub static GERMAN: Language = Language {
     goes_on: |before| GOES_ON.is_match(before),
     changes_another: |text| CHANGE.is_match(text),
     analyze,
+    may_renew,
     auto_renews,
     anchor,
     anchor_is_for_notice,
@@ -602,7 +603,11 @@ fn since(text: &str, span: &Range<usize>, dates: &Dates) -> Since {
 }
 
 pub fn analyze(text: &str) -> Analysis {
-    let found = find_dates(text);
+    let (found, starts_with_event, periods) = together(
+        || find_dates(text),
+        || STARTS_WITH_EVENT.is_match(text),
+        || find_periods(text),
+    );
     let dates = found
         .iter()
         .enumerate()
@@ -619,8 +624,7 @@ pub fn analyze(text: &str) -> Analysis {
             }
         })
         .collect();
-    let starts_with_event = STARTS_WITH_EVENT.is_match(text);
-    let periods = find_periods(text)
+    let periods = periods
         .into_iter()
         .map(|(span, period)| {
             let got = classify_period(text, &span);

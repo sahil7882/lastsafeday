@@ -168,7 +168,7 @@ impl Calculator<'_> {
                 .any(|d| options.contains(&d)),
             Since::SomethingElse => false,
         };
-        let mut lengths = self.checked[*doc].analysis.periods.iter();
+        let mut lengths = self.checked[*doc].analysis().periods.iter();
         lengths
             .any(|p| {
                 p.class == Some(PeriodClass::Duration) && p.period == length && !known(&p.since)
@@ -212,7 +212,7 @@ impl Calculator<'_> {
             .docs
             .iter()
             .filter(|i| *source == self.g.root || *i == source)
-            .flat_map(|i| &self.checked[*i].analysis.dates)
+            .flat_map(|i| &self.checked[*i].analysis().dates)
             .filter(|d| d.class == date_class(end) && !fits(&d.options))
             .map(|d| d.options[0])
             .find(|d| !self.claimed(end, Value::Date(*d)))
@@ -640,7 +640,7 @@ impl Calculator<'_> {
             .iter()
             .filter(|i| source == self.g.root || **i == source);
         for &i in docs {
-            let a = &self.checked[i].analysis;
+            let a = self.checked[i].analysis();
             let other = match f.value? {
                 Value::Date(v) => a
                     .dates
@@ -677,12 +677,14 @@ impl Calculator<'_> {
         // A letter that ends the renewal replaces what the contract says.
         let source = reported.map_or(self.g.root, |(i, _)| *i);
         let mut docs = self.g.docs.iter();
-        docs.any(|i| (source == self.g.root || *i == source) && self.checked[*i].analysis.may_renew)
+        docs.any(|i| {
+            (source == self.g.root || *i == source) && self.checked[*i].analysis().may_renew
+        })
     }
 
     fn unreported_notice(&self) -> bool {
         self.g.docs.iter().any(|i| {
-            self.checked[*i].analysis.periods.iter().any(|p| {
+            self.checked[*i].analysis().periods.iter().any(|p| {
                 p.class == Some(crate::lang::PeriodClass::Notice)
                     && !self.claimed(FactType::NoticePeriod, Value::Period(p.period))
             })
