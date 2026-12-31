@@ -41,7 +41,7 @@ program to a folder on your `PATH`. It isn't signed, so Windows or macOS may war
 **Or build the newest version,** which has the page in the browser. You need [Rust](https://rustup.rs):
 
 ```bash
-cargo install --locked --git https://github.com/sahil7882/lastsafeday
+cargo install --locked --git https://github.com/sahil7882/lastsafeday lastsafeday
 ```
 
 **Try it** on made-up documents, without an AI:

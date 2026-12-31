@@ -1,4 +1,5 @@
-//! The page that `open` shows in the browser. It shows what `check` calculated.
+//! The page that `open` shows in the browser, and the desktop app in its window. It
+//! shows what `check` calculated.
 //! It can save the user's answers, and read the documents again.
 //!
 //! Other programs and websites on this computer must not be able to read the
@@ -33,8 +34,12 @@ use reading::Reading;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::thread::JoinHandle;
 use std::time::SystemTime;
 use theme::{Chosen, Theme};
+use tokio::net::TcpListener;
+use tokio::runtime::Runtime;
+use tokio::sync::oneshot;
 
 const STYLE: &str = include_str!("style.css");
 /// The horizon with the last light.
@@ -115,34 +120,87 @@ pub fn serve(
     port: u16,
     ready: impl FnOnce(&str),
 ) -> Result<()> {
+    let (runtime, listener, app) = prepare(folder, today, model, port)?;
+    ready(&app.address());
+    runtime.block_on(async { axum::serve(listener, routes(app)).await })?;
+    Ok(())
+}
+
+/// The page while the desktop app shows it. It ends when this is dropped.
+#[derive(Debug)]
+pub struct Server {
+    pub address: String,
+    stop: Option<oneshot::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+/// Shows the page like `serve`, but next to the rest of the program.
+pub fn start(
+    folder: Option<PathBuf>,
+    today: Box<dyn Fn() -> Date + Send + Sync>,
+    model: String,
+    port: u16,
+) -> Result<Server> {
+    let (runtime, listener, app) = prepare(folder, today, model, port)?;
+    let address = app.address();
+    let (stop, stopped) = oneshot::channel();
+    let thread = std::thread::Builder::new().spawn(move || {
+        runtime.block_on(async {
+            tokio::select! {
+                _ = axum::serve(listener, routes(app)) => {}
+                _ = stopped => {}
+            }
+        });
+        // Doesn't wait for a service on the internet that is slow to answer.
+        runtime.shutdown_background();
+    })?;
+    Ok(Server {
+        address,
+        stop: Some(stop),
+        thread: Some(thread),
+    })
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        // Both only fail if the page has ended already.
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn prepare(
+    folder: Option<PathBuf>,
+    today: Box<dyn Fn() -> Date + Send + Sync>,
+    model: String,
+    port: u16,
+) -> Result<(Runtime, TcpListener, Arc<App>)> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(async {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-            .await
-            .context("can't open a port on this computer")?;
-        let host = listener.local_addr()?.to_string();
-        let secret = secret()?;
-        let app = Arc::new(App {
-            open: RwLock::new(Opened {
-                folder: folder.or_else(|| choose::recent().into_iter().next()),
-                number: 1,
-            }),
-            secret,
-            host,
-            today,
-            model,
-            port,
-            reading: Reading::default(),
-            added: Mutex::new(None),
-            key_problem: Mutex::default(),
-            last: Mutex::new(None),
-        });
-        ready(&format!("http://{}{}", app.host, app.root()));
-        axum::serve(listener, routes(app)).await?;
-        Ok(())
-    })
+    let listener = runtime
+        .block_on(TcpListener::bind(("127.0.0.1", 0)))
+        .context("can't open a port on this computer")?;
+    let app = App {
+        open: RwLock::new(Opened {
+            folder: folder.or_else(|| choose::recent().into_iter().next()),
+            number: 1,
+        }),
+        secret: secret()?,
+        host: listener.local_addr()?.to_string(),
+        today,
+        model,
+        port,
+        reading: Reading::default(),
+        added: Mutex::new(None),
+        key_problem: Mutex::default(),
+        last: Mutex::new(None),
+    };
+    Ok((runtime, listener, Arc::new(app)))
 }
 
 fn secret() -> Result<String> {
@@ -391,6 +449,10 @@ impl App {
         open.folder.is_some()
     }
 
+    fn address(&self) -> String {
+        format!("http://{}{}", self.host, self.root())
+    }
+
     /// The start of every address, such as "/0123.../1/".
     fn root(&self) -> String {
         let open = self.open.read().unwrap_or_else(PoisonError::into_inner);
@@ -578,4 +640,29 @@ impl Results {
 /// Opens the page in the user's browser.
 pub fn browse(address: &str) -> Result<()> {
     open::that_detached(address).context("can't open the browser")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+
+    #[test]
+    fn the_page_ends_with_the_app() {
+        let today = Box::new(|| crate::demo::TODAY);
+        let folder = Some(std::env::temp_dir());
+        let server = start(folder, today, String::new(), 9).unwrap();
+        let host = server.address.split('/').nth(2).unwrap().to_string();
+
+        // The browser keeps its connection, which must not hold up the end.
+        let mut browser = TcpStream::connect(&host).unwrap();
+        write!(browser, "GET / HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
+        let mut reply = [0; 12];
+        browser.read_exact(&mut reply).unwrap();
+        assert_eq!(&reply, b"HTTP/1.1 404");
+
+        drop(server);
+        assert!(TcpStream::connect(&host).is_err());
+    }
 }

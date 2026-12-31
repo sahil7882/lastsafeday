@@ -33,6 +33,8 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
   stay as they were. Before, the file could be damaged, and every check failed until you repaired it. A document that you add in
   the page is also saved completely or not at all.
 - **A document can't fake a line in the terminal:** a line break in its title could look like another result.
+- **Building from source needs the name of the program:** add `lastsafeday` to the end of the `cargo install` command, as the README
+  shows.
 - **Faster:** the start page no longer reads every new document each time it is shown, and renewals in business days are
   calculated at once.
 - **Passport dates in capitals are kept:** a date such as "02 MAY 2031" was taken for an ID number and removed, so the result was

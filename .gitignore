@@ -1,4 +1,5 @@
 /target
+/desktop/gen/
 
 # Real documents and results stay out of git
 /private/

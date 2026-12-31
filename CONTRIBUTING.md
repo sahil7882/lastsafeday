@@ -7,9 +7,16 @@ Thanks for helping. For anything bigger than a small fix, please open an issue f
 You need [Rust](https://rustup.rs). The first build takes a few minutes.
 
 ```bash
-cargo fmt --check
+cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
+```
+
+`desktop/` is the page from `open` in its own window. It is new, and only for Windows so far. If you change it or the page, also run:
+
+```bash
+cargo clippy -p lastsafeday-desktop --all-targets --locked -- -D warnings
+cargo test -p lastsafeday-desktop --locked
 ```
 
 ## Rules
