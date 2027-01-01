@@ -1602,3 +1602,55 @@ fn changes_are_counted_without_reading_every_document() {
     std::fs::rename(file("one.txt"), file("new.txt")).unwrap();
     assert_eq!(count(), "Update the results");
 }
+
+/// Starts the page as in a container, and returns the port where it really listens.
+fn listening(more: &[&str]) -> (Open, u16) {
+    let folder = std::env::temp_dir().join(format!("lastsafeday-listen-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    // A port that was free a moment ago.
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    let mut all = vec![folder.clone().into_os_string(), "--listen".into()];
+    all.push(format!("127.0.0.1:{port}").into());
+    all.extend(more.iter().map(Into::into));
+    (Open::start(folder, &all, 9), port)
+}
+
+#[test]
+fn a_container_can_choose_the_port_and_the_address() {
+    let (open, port) = listening(&[]);
+    assert_eq!(open.host, format!("127.0.0.1:{port}"));
+    assert_eq!(open.get("").0, 200);
+    drop(open);
+
+    // The address outside can be another one. Only that one is let in.
+    let (mut open, port) = listening(&["--host", "Home.Example:9000"]);
+    assert_eq!(open.host, "home.example:9000");
+    open.host = format!("127.0.0.1:{port}");
+    let root = open.root.clone();
+    assert_eq!(open.ask("GET", &root, "home.example:9000").0, 200);
+    for other in [open.host.as_str(), "home.example", "evil.example:9000"] {
+        assert_eq!(open.ask("GET", &root, other).0, 404, "{other}");
+    }
+    // A form has to come from there, too.
+    let own = format!("http://{}", open.host);
+    assert_eq!(open.post("theme", "theme=dark", &own).0, 404);
+}
+
+#[test]
+fn an_address_that_browsers_never_send_is_refused() {
+    for host in [
+        "http://home.example",
+        "home.example/",
+        "a b",
+        "",
+        "x\r\nSet-Cookie: a",
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_lastsafeday"))
+            .args(["open", ".", "--no-browser", "--host", host])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{host}");
+    }
+}
