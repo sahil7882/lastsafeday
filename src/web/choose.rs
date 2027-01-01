@@ -64,7 +64,7 @@ pub async fn choose(
     Form(wanted): Form<Wanted>,
 ) -> Response {
     match open(&app, &wanted.path) {
-        Ok(()) => Redirect::to(&app.root()).into_response(),
+        Ok(()) => Redirect::to(&super::first_page(&app.root())).into_response(),
         Err(e) => {
             let at = PathBuf::from(&wanted.path);
             let html = list(&app, look, &at, format!("{e:#}"), wanted.path);

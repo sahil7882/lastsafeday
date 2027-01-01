@@ -328,6 +328,21 @@ pub fn result(
     .render()?)
 }
 
+#[derive(Template)]
+#[template(path = "start.html")]
+struct Start {
+    top: Top,
+}
+
+/// The page until the results are there.
+pub fn start(look: Chosen) -> Result<String> {
+    let top = Top {
+        theme: look.name(),
+        ..Top::default()
+    };
+    Ok(Start { top }.render()?)
+}
+
 /// The page when the results can't be calculated.
 pub fn problem(look: Chosen, why: &str) -> Result<String> {
     let top = Top {

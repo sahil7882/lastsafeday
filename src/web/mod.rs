@@ -142,7 +142,7 @@ pub fn start(
     port: u16,
 ) -> Result<Server> {
     let (runtime, listener, app) = prepare(folder, today, model, port)?;
-    let address = app.address();
+    let address = first_page(&app.address());
     let (stop, stopped) = oneshot::channel();
     let shown = Arc::clone(&app);
     std::thread::Builder::new().spawn(move || {
@@ -215,6 +215,7 @@ fn secret() -> Result<String> {
 fn routes(app: Arc<App>) -> Router {
     let pages = Router::new()
         .route("/", get(home))
+        .route("/start", get(start_page))
         .route("/result/{key}", get(result))
         .route("/result/{key}/answer", post(answer).get(back))
         .route("/result/{key}/remove", post(remove).get(back))
@@ -298,13 +299,20 @@ async fn font(bytes: &'static [u8]) -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "font/woff2")], bytes)
 }
 
+/// Apart from the other pages, because checking long documents takes seconds.
 async fn home(State(app): State<Arc<App>>, look: Chosen, Query(wanted): Query<Wanted>) -> Response {
-    let month = wanted.month.as_deref();
-    page(
-        look,
+    let work = move || {
+        let month = wanted.month.as_deref();
         app.results()
-            .and_then(|r| view::home(&app, look, &r, month)),
-    )
+            .and_then(|r| view::home(&app, look, &r, month))
+    };
+    let html = tokio::task::spawn_blocking(work).await;
+    page(look, html.unwrap_or_else(|e| Err(e.into())))
+}
+
+/// Shown until the results are there. It goes on to them by itself.
+async fn start_page(look: Chosen) -> Response {
+    page(look, view::start(look))
 }
 
 async fn all_files(State(app): State<Arc<App>>, look: Chosen) -> Response {
@@ -640,9 +648,14 @@ impl Results {
     }
 }
 
+/// The page to open first, so that nobody looks at an empty window.
+fn first_page(address: &str) -> String {
+    format!("{address}start")
+}
+
 /// Opens the page in the user's browser.
 pub fn browse(address: &str) -> Result<()> {
-    open::that_detached(address).context("can't open the browser")
+    open::that_detached(first_page(address)).context("can't open the browser")
 }
 
 #[cfg(test)]
@@ -673,7 +686,7 @@ mod tests {
     }
 
     #[test]
-    fn closing_never_waits_for_a_slow_page() {
+    fn nothing_waits_for_slow_results() {
         // Asking for the day takes as long as checking large documents.
         let (busy, is_busy) = std::sync::mpsc::channel();
         let today = Box::new(move || {
@@ -683,11 +696,22 @@ mod tests {
         });
         let server = start(Some(std::env::temp_dir()), today, String::new(), 9).unwrap();
         let (host, path) = server.address["http://".len()..].split_once('/').unwrap();
-        let mut browser = TcpStream::connect(host).unwrap();
-        write!(browser, "GET /{path} HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
+        let ask = |path: &str| {
+            let mut browser = TcpStream::connect(host).unwrap();
+            let request = format!("GET /{path} HTTP/1.1\r\nHost: {host}\r\n\r\n");
+            browser.write_all(request.as_bytes()).unwrap();
+            browser
+        };
+        let _results = ask(path.strip_suffix("start").unwrap());
         is_busy.recv().unwrap();
 
+        // The first page and its look don't wait for the results either.
         let start = std::time::Instant::now();
+        for page in [path.to_string(), path.replace("start", "style.css")] {
+            let mut reply = [0; 12];
+            ask(&page).read_exact(&mut reply).unwrap();
+            assert_eq!(&reply, b"HTTP/1.1 200", "{page}");
+        }
         drop(server);
         assert!(start.elapsed() < std::time::Duration::from_secs(1));
     }
