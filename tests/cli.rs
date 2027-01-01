@@ -914,3 +914,22 @@ fn a_document_cannot_add_lines_to_the_summary_or_a_letter() {
         assert!(!letter.contains("\nREADY"), "{letter}");
     }
 }
+
+/// Windows shows them under "Details", and only programs that have them can be signed.
+#[cfg(windows)]
+#[test]
+fn windows_knows_the_name_and_version() {
+    let shell = format!(
+        "$v = (Get-Item -LiteralPath '{}').VersionInfo; $v.ProductName, $v.ProductVersion, $v.FileVersion -join '|'",
+        env!("CARGO_BIN_EXE_lastsafeday")
+    );
+    let out = Command::new("powershell")
+        .args(["-NoProfile", "-Command", &shell])
+        .output()
+        .unwrap();
+    let version = env!("CARGO_PKG_VERSION");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        format!("lastsafeday|{version}|{version}")
+    );
+}

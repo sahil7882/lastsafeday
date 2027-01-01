@@ -96,12 +96,15 @@ impl Open {
         } else {
             format!("Origin: {origin}\r\n")
         };
-        write!(
-            stream,
+        let request = format!(
             "POST {}{path} HTTP/1.1\r\nHost: {}\r\n{origin}Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            self.root, self.host, body.len()
-        )
-        .unwrap();
+            self.root,
+            self.host,
+            body.len()
+        );
+        // In one piece: a refused request is closed early, and a later piece would then
+        // cut off the reply.
+        stream.write_all(request.as_bytes()).unwrap();
         let mut reply = Vec::new();
         stream.read_to_end(&mut reply).unwrap();
         let reply = String::from_utf8_lossy(&reply).into_owned();
