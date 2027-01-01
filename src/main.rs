@@ -149,21 +149,36 @@ enum Command {
     Demo,
 }
 
+/// The day where the user is. This and `clock` are the only places that read the clock.
+fn day() -> Date {
+    jiff::ZonedDateTime::now().date()
+}
+
+/// The same, but never a guess: in a container, the day could be that of another place,
+/// and a deadline a day off.
+fn clock() -> Result<Date> {
+    let zone = jiff::tz::TimeZone::try_system().ok();
+    anyhow::ensure!(
+        zone.is_some_and(|z| !z.is_unknown()),
+        "the time zone isn't known here, so today could be the wrong day. Set it, such as TZ=Europe/Berlin, or use --today"
+    );
+    Ok(day())
+}
+
 fn main() -> Result<()> {
-    // The only place that reads the clock.
-    let now = |today: Option<Date>| today.unwrap_or_else(|| jiff::ZonedDateTime::now().date());
+    let now = |today: Option<Date>| today.map_or_else(clock, Ok);
     let Some(command) = Cli::parse().command else {
         return without_terminal();
     };
     match command {
-        Command::Check { facts, today } => run_check(&facts, now(today)),
+        Command::Check { facts, today } => run_check(&facts, now(today)?),
         Command::Add {
             title,
             date,
             folder,
             today,
         } => {
-            let today = now(today);
+            let today = now(today)?;
             anyhow::ensure!(folder.is_dir(), "{} isn't a folder", folder.display());
             added::save(&folder, added::Added::new(&title, date)?)?;
             let facts = folder.join("facts.json");
@@ -185,6 +200,9 @@ fn main() -> Result<()> {
             port,
             today,
         } => {
+            // A problem has to show up before the reading, which can take long or cost
+            // money. The day itself is asked for after it, because it can be another one.
+            now(today)?;
             let path = folder::facts_path(&folder);
             let plan = scan::plan(&folder, replace)?;
             anyhow::ensure!(
@@ -228,7 +246,7 @@ fn main() -> Result<()> {
                 .context("reading was stopped")?
                 .save(&folder)?;
             println!();
-            run_check(&path, now(today))
+            run_check(&path, now(today)?)
         }
         Command::Answer {
             id,
@@ -238,10 +256,11 @@ fn main() -> Result<()> {
             folder,
             today,
         } => {
+            let today = now(today)?;
             let path = folder.join("facts.json");
             let file = find_document(&load_facts(&path)?, &id, file.as_deref())?;
             answers::save(&folder, Answer::new(file, id, fact, &value.join(" "))?)?;
-            run_check(&path, now(today))
+            run_check(&path, today)
         }
         Command::Open {
             folder,
@@ -254,7 +273,8 @@ fn main() -> Result<()> {
             anyhow::ensure!(folder.is_dir(), "{} isn't a folder", folder.display());
             let folder = (!choose).then_some(folder);
             // Asked for each page, because the program can run past midnight.
-            let today = Box::new(move || now(today));
+            now(today)?;
+            let today = Box::new(move || today.unwrap_or_else(day));
             web::serve(folder, today, model, port, |address| {
                 println!("Your deadlines: {address}\nPress Ctrl+C to stop.");
                 if !no_browser && web::browse(address).is_err() {
@@ -280,7 +300,6 @@ fn main() -> Result<()> {
 /// Someone may have started the program with a double click. Then a new window
 /// shows what it prints, and closes when it ends.
 fn without_terminal() -> Result<()> {
-    let today = Box::new(|| jiff::ZonedDateTime::now().date());
     let shown = |address: &str| {
         println!("Your deadlines are in the browser: {address}\n");
         println!("Keep this window open. Close it when you are done.");
@@ -289,7 +308,15 @@ fn without_terminal() -> Result<()> {
             println!("\nThe browser didn't open. Copy the address into it.");
         }
     };
-    let ended = web::serve(None, today, ai::DEFAULT_MODEL.into(), ai::PORT, shown);
+    let ended = clock().and_then(|_| {
+        web::serve(
+            None,
+            Box::new(day),
+            ai::DEFAULT_MODEL.into(),
+            ai::PORT,
+            shown,
+        )
+    });
     if let Err(e) = &ended {
         println!("It can't start: {e:#}\nPress Enter to close this window.");
         let _ = std::io::stdin().read_line(&mut String::new());

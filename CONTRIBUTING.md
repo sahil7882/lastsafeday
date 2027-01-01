@@ -19,6 +19,8 @@ cargo clippy -p lastsafeday-desktop --all-targets --locked -- -D warnings
 cargo test -p lastsafeday-desktop --locked
 ```
 
+If you change the `Dockerfile`, build the image and run `bash tests/docker.sh IMAGE`.
+
 ## Rules
 
 - **A wrong date marked READY is the worst possible bug.** When the wording is unclear, the result must be
