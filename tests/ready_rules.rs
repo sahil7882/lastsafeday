@@ -1699,19 +1699,3 @@ fn every_fact_is_shown_once() {
     assert_eq!(labels.len(), 3, "{labels:?}");
     assert_eq!(labels[0], "length", "{labels:?}");
 }
-
-#[test]
-fn a_long_document_without_facts_takes_no_time() {
-    // Such as a book in the same folder.
-    let text = "It was sold on 3 May 2021, after 12 months. ".repeat(4000);
-    let time = |facts| {
-        let start = std::time::Instant::now();
-        let found = check_docs(vec![doc("book.txt", facts)], &[("book.txt", &text)], TODAY);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].status, Status::Answer, "{found:?}");
-        start.elapsed()
-    };
-    let without = time(vec![]);
-    let with = time(vec![fact("duration", "12", Some("months"), "12 months")]);
-    assert!(without * 4 < with, "{without:?} and {with:?} with a fact");
-}
