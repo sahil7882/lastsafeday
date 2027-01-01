@@ -140,7 +140,7 @@ fn length_behind(f: &Fact, all: &[Fact], doc: &Checked, lang: &Language) -> Opti
     let within = sentence(&doc.text.clean, &at, lang);
     let (period, from) = (lang.length_from)(&doc.text.clean[within.clone()])?;
     // Another length in the document could be the one that applies.
-    let mut lengths = doc.analysis.periods.iter();
+    let mut lengths = doc.analysis().periods.iter();
     if lengths.any(|p| p.class == Some(PeriodClass::Duration) && p.period != period) {
         return None;
     }
@@ -155,7 +155,7 @@ fn length_behind(f: &Fact, all: &[Fact], doc: &Checked, lang: &Language) -> Opti
     // A date that is further off wasn't calculated from this length.
     let start_day = confirmed(start, doc).then(|| start.value.trim().parse().ok())??;
     // Lines are joined, so the start date can be in front of the sentence.
-    let mut dates = doc.analysis.dates.iter();
+    let mut dates = doc.analysis().dates.iter();
     if dates.any(|d| within.contains(&d.span.start) && d.options != [start_day]) {
         return None;
     }

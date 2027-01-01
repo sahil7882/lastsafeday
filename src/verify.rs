@@ -13,17 +13,18 @@
 
 use crate::dates::{Anchor, Period, Unit, show};
 use crate::facts::{Fact, FactType};
-use crate::lang::{Analysis, DateClass, Language, PeriodClass, language_of, may_renew};
+use crate::lang::{Analysis, DateClass, Language, PeriodClass, language_of, may_renew_too};
 use crate::read::{Content, Source};
 use crate::text::Text;
 use jiff::civil::Date;
 use std::ops::Range;
+use std::sync::OnceLock;
 
 /// A document that code has read for itself.
 #[derive(Debug)]
 pub struct Checked {
     pub text: Text,
-    pub analysis: Analysis,
+    analysis: OnceLock<Analysis>,
     paged: bool,
     language: Option<&'static Language>,
     /// Why nothing in this document can be confirmed.
@@ -58,17 +59,27 @@ impl Checked {
                 .is_none()
                 .then(|| format!("There is no tested reader for this language yet ({lang})."))
         });
-        let mut analysis = language.map_or_else(Analysis::default, |l| (l.analyze)(&text.clean));
-        analysis.may_renew = analysis.may_renew || language.is_some() && may_renew(&text.clean);
         Self {
             text,
-            analysis,
+            analysis: OnceLock::new(),
             paged: source.paged,
             language,
             problem,
             scanned: source.scanned,
             unsure: source.unsure,
         }
+    }
+
+    /// What the text says. A book takes seconds, so it waits until a result needs it.
+    pub fn analysis(&self) -> &Analysis {
+        self.analysis.get_or_init(|| {
+            let Some(l) = self.language else {
+                return Analysis::default();
+            };
+            let mut found = (l.analyze)(&self.text.clean);
+            found.may_renew = found.may_renew || may_renew_too(&self.text.clean, l);
+            found
+        })
     }
 
     pub fn language(&self) -> Option<&'static Language> {
@@ -293,7 +304,7 @@ fn supports(
     match value {
         Value::Date(d) => {
             let inside_quote: Vec<_> = doc
-                .analysis
+                .analysis()
                 .dates
                 .iter()
                 .filter(|f| inside(span, &f.span))
@@ -321,7 +332,7 @@ fn supports(
         }
         Value::Period(p) => {
             let mut hits = doc
-                .analysis
+                .analysis()
                 .periods
                 .iter()
                 .filter(|f| inside(span, &f.span) && f.period == p)

@@ -89,6 +89,8 @@ pub struct Language {
     /// The words of a letter that changes a contract.
     pub changes_another: fn(&str) -> bool,
     pub analyze: fn(&str) -> Analysis,
+    /// `may_renew` of the analysis alone, which is much faster.
+    pub may_renew: fn(&str) -> bool,
     /// Whether the words say it renews by itself, or None if they don't settle it.
     pub auto_renews: fn(&str) -> Option<bool>,
     pub anchor: fn(&str) -> Option<Anchor>,
@@ -127,10 +129,11 @@ pub fn language_of(text: &str, reported: &str) -> Option<&'static Language> {
     Some(other.unwrap_or(reported))
 }
 
-/// Whether something in the text may renew by itself in any language, because a
-/// document can use two.
-pub fn may_renew(text: &str) -> bool {
-    ALL.into_iter().any(|l| (l.analyze)(text).may_renew)
+/// Whether something in the text may renew by itself in any language besides `own`,
+/// because a document can use two.
+pub fn may_renew_too(text: &str, own: &Language) -> bool {
+    let mut others = ALL.into_iter().filter(|l| l.code != own.code);
+    others.any(|l| (l.may_renew)(text))
 }
 
 /// Whether the words say that it changes another document, in any language.
@@ -145,6 +148,22 @@ pub fn is_passport(title: &str) -> bool {
 }
 
 type Dates = Vec<(Range<usize>, Vec<Date>)>;
+
+/// Three searches through the same text, at the same time. A book has millions of
+/// letters, and each search takes a second or more.
+fn together<A: Send, B: Send, C>(
+    a: impl FnOnce() -> A + Send,
+    b: impl FnOnce() -> B + Send,
+    c: impl FnOnce() -> C,
+) -> (A, B, C) {
+    use std::panic::resume_unwind;
+    std::thread::scope(|s| {
+        let (a, b) = (s.spawn(a), s.spawn(b));
+        let c = c();
+        let a = a.join().unwrap_or_else(|e| resume_unwind(e));
+        (a, b.join().unwrap_or_else(|e| resume_unwind(e)), c)
+    })
+}
 
 static NUMERIC: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\b(\d{1,2})([./-])(\d{1,2})([./-])(\d{4}|\d{2})\b").expect("valid pattern")
