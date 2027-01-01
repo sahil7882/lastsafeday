@@ -285,6 +285,9 @@ mark.main, mark.lit { background: var(--sun); }
 /* Messages, and reading documents */
 .message main { max-width: 656px; margin: 72px auto 0; }
 .message h1 { font-size: 24px; line-height: 32px; }
+/* Mostly the results are there at once. Then nothing should flash. */
+.start main, .start footer { animation: appear 200ms 400ms both; }
+@keyframes appear { from { opacity: 0; } }
 .reading main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 16px; align-items: start; }
 .folder main { max-width: 800px; }
 .drop label { display: grid; justify-items: center; gap: 4px; padding: 28px 16px; border: 2px dashed var(--line); border-radius: 12px; text-align: center; transition: background-color 160ms var(--ease), border-color 160ms var(--ease); }

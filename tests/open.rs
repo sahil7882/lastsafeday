@@ -1110,7 +1110,12 @@ impl Open {
         let (code, reply) = self.post("folder", &format!("path={}", path_of(folder)), &own);
         if code == 303 {
             let to = reply.split("\r\nlocation: ").nth(1).unwrap();
-            self.root = to.split("\r\n").next().unwrap().into();
+            let to = to.split("\r\n").next().unwrap();
+            self.root = to.strip_suffix("start").unwrap().into();
+            // The first page is there at once, and goes on to the results.
+            let (code, page) = self.get("start");
+            assert_eq!(code, 200);
+            assert!(page.contains(r#"content="0; url=./""#), "{page}");
         }
         (code, reply)
     }

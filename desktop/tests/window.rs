@@ -66,6 +66,13 @@ fn the_window_stays_on_the_page(window: &WebviewWindow) {
     });
 
     wait_for(window, "document.title", "lastsafeday");
+    // The first page goes on to the results by itself.
+    wait_for(window, "String(!location.href.endsWith('start'))", "true");
+    wait_for(
+        window,
+        "document.querySelector('h1')?.textContent",
+        "Overview",
+    );
     let home = ask(window, "location.href");
     for attempt in [
         format!("location.href = '{site}'"),
