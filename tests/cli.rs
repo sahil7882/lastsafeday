@@ -933,3 +933,38 @@ fn windows_knows_the_name_and_version() {
         format!("lastsafeday|{version}|{version}")
     );
 }
+
+#[test]
+fn today_is_the_day_where_the_user_is() {
+    let f = Folder::new("zone");
+    let add = |zone: &str, more: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_lastsafeday"))
+            .args(["add", "Visa", "2031-05-02", "--folder"])
+            .arg(&f.0)
+            .args(more)
+            .env("TZ", zone)
+            .output()
+            .unwrap()
+    };
+    let report = f.0.join("lastsafeday/report.html");
+
+    // A container often doesn't know where it is. UTC could be a day off.
+    let out = add("Not/Known", &[]);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && said.contains("TZ="), "{said}");
+    assert!(!report.exists());
+    assert!(
+        add("Not/Known", &["--today", "2026-12-10"])
+            .status
+            .success()
+    );
+
+    // It is never the same day in these two places.
+    let day = |zone| {
+        assert!(add(zone, &[]).status.success(), "{zone}");
+        let page = std::fs::read_to_string(&report).unwrap();
+        let day = page.split("Checked on ").nth(1).unwrap();
+        day.split('.').next().unwrap().to_string()
+    };
+    assert_ne!(day("Pacific/Kiritimati"), day("Pacific/Pago_Pago"));
+}

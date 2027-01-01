@@ -48,6 +48,15 @@ jobs:
           version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
           rustup toolchain install "$version" --profile minimal
           cargo "+$version" check --locked
+      - name: The container, if its files changed
+        if: runner.os == 'Linux'
+        run: |
+          if git diff --quiet HEAD^1 -- Dockerfile .dockerignore tests/docker.sh .github/workflows/ci.yml; then
+            echo "Nothing changed"
+            exit 0
+          fi
+          docker build -t lastsafeday:test .
+          bash tests/docker.sh lastsafeday:test
 
   # The one check that `main` requires, so jobs above can be renamed or added freely.
   gate:

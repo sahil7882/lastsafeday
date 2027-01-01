@@ -1,0 +1,10 @@
+# Only what the build needs, so nothing else from this folder gets into it.
+*
+!Cargo.toml
+!Cargo.lock
+!build.rs
+!clippy.toml
+!src/
+!templates/
+!examples/
+!desktop/Cargo.toml
