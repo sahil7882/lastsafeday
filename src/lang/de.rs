@@ -200,6 +200,11 @@ re!(
 // What notice counts back to.
 const TO: &str =
     r"\b(?:zum|vor|vor dem|bis zum|auf das|auf den|mit)\s+(?:jeweiligen\s+|nächsten\s+)?";
+// What else has a day in a contract.
+re!(
+    MONEY,
+    r"\b(?:mieten?|mietzins|fällig\w*|zahl(?:en|bar|t|ung|ungen)|bezahl\w*|gebühr(?:en)?|kaution|preise?|rate|raten|rechnung\w*)\b"
+);
 re!(ANCHOR_ANY, r"\bjederzeit\b");
 re!(
     ANCHOR_QUARTER,
@@ -714,7 +719,8 @@ fn anchor_is_for_notice(text: &str, part: &Range<usize>) -> bool {
     found.peek().is_some()
         && found.all(|m| {
             let whole = &text[sentence(text, &m)];
-            ENDING_IT.is_match(whole) && !SPECIAL_NOTICE.is_match(whole)
+            let own = &text[clause(text, &m)];
+            ENDING_IT.is_match(whole) && !SPECIAL_NOTICE.is_match(whole) && !MONEY.is_match(own)
         })
 }
 
@@ -1085,6 +1091,12 @@ mod tests {
         let for_notice = |t: &str| anchor_is_for_notice(t, &(0..t.len()));
         assert!(for_notice("Sie können jederzeit kündigen."));
         assert!(!for_notice("Die Miete ist zum Monatsende fällig."));
+        assert!(!for_notice(
+            "Die Miete ist zum Ende des Monats fällig, und Sie können mit einer Frist von 30 Tagen kündigen."
+        ));
+        assert!(for_notice(
+            "Die Miete ist montags fällig, und Sie können den Mietvertrag zum Ende des Monats kündigen."
+        ));
         assert!(!for_notice("Sie können jederzeit fristlos kündigen."));
     }
 

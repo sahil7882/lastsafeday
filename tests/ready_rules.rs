@@ -1830,3 +1830,210 @@ fn a_notice_period_of_one_contract_does_not_hide_that_of_another_one() {
         assert_eq!(o.date, Some(date(2028, 5, 31)), "{second}");
     }
 }
+
+/// A notice period and what it counts back to, both from one sentence.
+fn notice_from(text: &str, days: &str, quote: &str, anchor: &str, counts: &str) -> Outcome {
+    let facts = vec![
+        fact("notice_period", days, Some("days"), quote),
+        fact("notice_anchor", anchor, None, counts),
+    ];
+    one(vec![doc("a.txt", facts)], &[("a.txt", text)])
+}
+
+#[test]
+fn rent_and_notice_in_one_sentence_are_not_mixed_up() {
+    let month = "end_of_month";
+    for (text, anchor, counts) in [
+        (
+            "Rent is due at the end of the month and you must give 30 days' notice.",
+            month,
+            "at the end of the month",
+        ),
+        (
+            "You must give 30 days' notice, and the rent is due at the end of the month.",
+            month,
+            "at the end of the month",
+        ),
+        (
+            "You must give 30 days' notice to leave and pay the rent before the end of the month.",
+            month,
+            "before the end of the month",
+        ),
+        (
+            "You must give 30 days' notice, and rent is paid monthly, at the end of the month.",
+            month,
+            "at the end of the month",
+        ),
+        (
+            "At the end of the month, the rent is due and you can cancel with 30 days' notice.",
+            month,
+            "At the end of the month",
+        ),
+        (
+            "You must give 30 days' notice while the meter is read at the end of the month.",
+            month,
+            "at the end of the month",
+        ),
+        (
+            "You must give 30 days' notice and can change the payment date at any time.",
+            "any_time",
+            "at any time",
+        ),
+        (
+            "You must give 30 days' notice, but you can call us at any time.",
+            "any_time",
+            "at any time",
+        ),
+        (
+            "You must give 30 days' notice and, at the end of the month, the rent is due.",
+            month,
+            "at the end of the month",
+        ),
+        (
+            "You must give 30 days' notice and, at the end of the month, the meter is read.",
+            month,
+            "at the end of the month",
+        ),
+        (
+            "The meter is read at the end of the month if you give 30 days' notice.",
+            month,
+            "at the end of the month",
+        ),
+        (
+            "You must give 30 days' notice because bills are made at the end of the month.",
+            month,
+            "at the end of the month",
+        ),
+        (
+            "You must give 30 days' notice (rent is due at the end of the month).",
+            month,
+            "at the end of the month",
+        ),
+    ] {
+        let quote = "30 days' notice";
+        let o = notice_from(text, "30", quote, anchor, counts);
+        assert_eq!(o.status, Status::Check, "{text}: {o:?}");
+        // Quoting the whole sentence doesn't help.
+        let o = notice_from(text, "30", quote, anchor, text);
+        assert_ne!(o.status, Status::Ready, "{text}: {o:?}");
+    }
+    for (text, quote) in [
+        (
+            "Rent is payable 7 days before the first of the month and you can cancel at any time.",
+            "7 days before the first of the month",
+        ),
+        (
+            "You can cancel at any time, and the rent is payable 7 days in advance.",
+            "7 days in advance",
+        ),
+        (
+            "You can cancel at any time but the meter is read 7 days before you leave.",
+            "7 days before you leave",
+        ),
+        (
+            "You may cancel at any time if the keys are returned 7 days before the end of the month.",
+            "7 days before the end of the month",
+        ),
+        (
+            "You may cancel at any time if the rent is paid 7 days before the first.",
+            "7 days before the first",
+        ),
+    ] {
+        let o = notice_from(text, "7", quote, "any_time", "cancel at any time");
+        assert_eq!(o.status, Status::Check, "{text}: {o:?}");
+    }
+}
+
+#[test]
+fn a_notice_rule_with_more_in_the_sentence_stays_ready() {
+    let month = "end_of_month";
+    for (text, quote, anchor, counts) in [
+        (
+            "You must give 30 days' notice to the end of the month.",
+            "30 days' notice",
+            month,
+            "to the end of the month",
+        ),
+        (
+            "You may cancel at the end of any month by giving 30 days' notice and must pay the rent until then.",
+            "30 days' notice",
+            month,
+            "at the end of any month",
+        ),
+        (
+            "Rent is due on Mondays, and you must give 30 days' notice to the end of the month.",
+            "30 days' notice",
+            month,
+            "to the end of the month",
+        ),
+        (
+            "You must give 30 days' notice in writing, to the end of the month.",
+            "30 days' notice",
+            month,
+            "to the end of the month",
+        ),
+        (
+            "You must give 30 days' notice, and only to the end of the month.",
+            "30 days' notice",
+            month,
+            "only to the end of the month",
+        ),
+        (
+            "If you give 30 days' notice, you can leave at the end of any month.",
+            "30 days' notice",
+            month,
+            "at the end of any month",
+        ),
+        (
+            "At any time, you can cancel with 30 days' notice.",
+            "30 days' notice",
+            "any_time",
+            "At any time",
+        ),
+        (
+            "You can cancel at any time with 30 days' notice, and the rent is paid until you leave.",
+            "30 days' notice",
+            "any_time",
+            "cancel at any time",
+        ),
+        (
+            "To cancel, tell us 30 days before the end of the month.",
+            "30 days before the end of the month",
+            month,
+            "before the end of the month",
+        ),
+        (
+            "If you want to cancel, you must write to us 30 days before the end of the month.",
+            "30 days before the end of the month",
+            month,
+            "before the end of the month",
+        ),
+        (
+            "The contract ends at the end of the month if you give 30 days' notice.",
+            "30 days' notice",
+            month,
+            "at the end of the month",
+        ),
+        (
+            "You must give 30 days' notice, to the end of the month, in writing.",
+            "30 days' notice",
+            month,
+            "to the end of the month",
+        ),
+        (
+            "Either party may terminate this agreement at any time by giving the other 30 days' written notice.",
+            "30 days' written notice",
+            "any_time",
+            "at any time",
+        ),
+        (
+            "You may cancel your subscription, including all add-ons, at any time with 30 days' notice.",
+            "30 days' notice",
+            "any_time",
+            "at any time",
+        ),
+    ] {
+        let o = notice_from(text, "30", quote, anchor, counts);
+        assert_eq!(o.status, Status::Ready, "{text}: {o:?}");
+    }
+}
