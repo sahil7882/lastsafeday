@@ -12,6 +12,7 @@ use crate::verify::{Checked, Value, Verdict, VerifiedFact, date_class, period_cl
 use anyhow::Result;
 use jiff::ToSpan;
 use jiff::civil::Date;
+use std::ops::Range;
 
 /// Ends of successive terms: 0 is the first, 1 the first renewal, and so on.
 struct Term<'a> {
@@ -630,6 +631,23 @@ impl Calculator<'_> {
         })
     }
 
+    /// Whether these words of a document are about another obligation only, because its
+    /// fact quotes them. The same words in another place can be about this one.
+    fn quoted(&self, t: FactType, v: Value, doc: usize, at: &Range<usize>) -> bool {
+        let quotes = |(i, f): &Used| {
+            let span = f.span.as_ref().filter(|_| *i == doc);
+            f.fact_type == t
+                && f.confirmed()
+                && f.value == Some(v)
+                && span.is_some_and(|s| s.start < at.end && at.start < s.end)
+        };
+        self.groups
+            .iter()
+            .filter(|g| g.root == self.g.root && g.id != self.g.id)
+            .any(|g| g.facts.iter().any(quotes))
+            && !self.checked[doc].is_about_several(at)
+    }
+
     /// Rule 4: nothing else in the documents fits the same fact type. A letter
     /// replaces the original, so the original isn't searched for its facts.
     fn competing(&self, source: usize, f: &VerifiedFact) -> Option<String> {
@@ -669,16 +687,19 @@ impl Calculator<'_> {
     fn unreported_renewal(&self) -> bool {
         let renews = Value::Bool(true);
         let reported = self.fact(FactType::AutoRenews);
-        if reported.is_some_and(|(_, f)| f.value == Some(renews))
-            || self.claimed(FactType::AutoRenews, renews)
-        {
+        if reported.is_some_and(|(_, f)| f.value == Some(renews)) {
             return false;
         }
         // A letter that ends the renewal replaces what the contract says.
         let source = reported.map_or(self.g.root, |(i, _)| *i);
         let mut docs = self.g.docs.iter();
         docs.any(|i| {
-            (source == self.g.root || *i == source) && self.checked[*i].analysis().may_renew
+            (source == self.g.root || *i == source)
+                && self.checked[*i]
+                    .analysis()
+                    .renewals
+                    .iter()
+                    .any(|at| !self.quoted(FactType::AutoRenews, renews, *i, at))
         })
     }
 
@@ -686,7 +707,7 @@ impl Calculator<'_> {
         self.g.docs.iter().any(|i| {
             self.checked[*i].analysis().periods.iter().any(|p| {
                 p.class == Some(crate::lang::PeriodClass::Notice)
-                    && !self.claimed(FactType::NoticePeriod, Value::Period(p.period))
+                    && !self.quoted(FactType::NoticePeriod, Value::Period(p.period), *i, &p.span)
             })
         })
     }

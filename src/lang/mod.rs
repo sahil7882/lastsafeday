@@ -68,9 +68,9 @@ pub struct FoundPeriod {
 pub struct Analysis {
     pub dates: Vec<FoundDate>,
     pub periods: Vec<FoundPeriod>,
-    /// Something in the text may renew by itself. Looser than `auto_renews`,
+    /// Where the text says that something may renew by itself. Looser than `auto_renews`,
     /// because it only ever lowers a result to CHECK.
-    pub may_renew: bool,
+    pub renewals: Vec<Range<usize>>,
 }
 
 #[derive(Debug)]
@@ -89,8 +89,10 @@ pub struct Language {
     /// The words of a letter that changes a contract.
     pub changes_another: fn(&str) -> bool,
     pub analyze: fn(&str) -> Analysis,
-    /// `may_renew` of the analysis alone, which is much faster.
-    pub may_renew: fn(&str) -> bool,
+    /// `renewals` of the analysis alone, which is much faster.
+    pub renewals: fn(&str) -> Vec<Range<usize>>,
+    /// Whether a sentence is about more than one contract, such as "both contracts".
+    pub about_several: fn(&str) -> bool,
     /// Whether the words say it renews by itself, or None if they don't settle it.
     pub auto_renews: fn(&str) -> Option<bool>,
     pub anchor: fn(&str) -> Option<Anchor>,
@@ -129,11 +131,17 @@ pub fn language_of(text: &str, reported: &str) -> Option<&'static Language> {
     Some(other.unwrap_or(reported))
 }
 
-/// Whether something in the text may renew by itself in any language besides `own`,
+/// Where something in the text may renew by itself in any language besides `own`,
 /// because a document can use two.
-pub fn may_renew_too(text: &str, own: &Language) -> bool {
-    let mut others = ALL.into_iter().filter(|l| l.code != own.code);
-    others.any(|l| (l.may_renew)(text))
+pub fn other_renewals(text: &str, own: &Language) -> Vec<Range<usize>> {
+    let others = ALL.into_iter().filter(|l| l.code != own.code);
+    others.flat_map(|l| (l.renewals)(text)).collect()
+}
+
+/// Whether the sentence around a place is about more than one contract.
+pub fn about_several(text: &str, at: &Range<usize>) -> bool {
+    ALL.into_iter()
+        .any(|l| (l.about_several)(&text[sentence(text, at, l.goes_on)]))
 }
 
 /// Whether the words say that it changes another document, in any language.

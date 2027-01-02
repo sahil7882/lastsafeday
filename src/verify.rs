@@ -13,7 +13,9 @@
 
 use crate::dates::{Anchor, Period, Unit, show};
 use crate::facts::{Fact, FactType};
-use crate::lang::{Analysis, DateClass, Language, PeriodClass, language_of, may_renew_too};
+use crate::lang::{
+    Analysis, DateClass, Language, PeriodClass, about_several, language_of, other_renewals,
+};
 use crate::read::{Content, Source};
 use crate::text::Text;
 use jiff::civil::Date;
@@ -77,9 +79,14 @@ impl Checked {
                 return Analysis::default();
             };
             let mut found = (l.analyze)(&self.text.clean);
-            found.may_renew = found.may_renew || may_renew_too(&self.text.clean, l);
+            found.renewals.extend(other_renewals(&self.text.clean, l));
             found
         })
+    }
+
+    /// Whether the sentence around a place is about more than one contract.
+    pub fn is_about_several(&self, at: &Range<usize>) -> bool {
+        about_several(&self.text.clean, at)
     }
 
     #[cfg(test)]

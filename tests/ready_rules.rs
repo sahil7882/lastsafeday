@@ -1699,3 +1699,134 @@ fn every_fact_is_shown_once() {
     assert_eq!(labels.len(), 3, "{labels:?}");
     assert_eq!(labels[0], "length", "{labels:?}");
 }
+
+/// Two contracts in one document. Everything about the first one is reported, but for the
+/// second one only when it starts and how long it lasts.
+fn second_contract(first: &str, second: &str, facts: Vec<Value>) -> Outcome {
+    let text = format!(
+        "Internet. The internet contract begins on 1 March 2026 for a term of 12 months. {first}\n\n\
+         TV. The TV contract begins on 1 June 2026 for a term of 24 months. {second}"
+    );
+    let named = |id: &str, mut f: Value| {
+        f["obligation_id"] = json!(id);
+        f
+    };
+    let mut all: Vec<Value> = [
+        fact(
+            "start_date",
+            "2026-03-01",
+            None,
+            "The internet contract begins on 1 March 2026",
+        ),
+        fact("duration", "12", Some("months"), "a term of 12 months"),
+    ]
+    .into_iter()
+    .chain(facts)
+    .map(|f| named("internet", f))
+    .collect();
+    all.push(named(
+        "tv",
+        fact(
+            "start_date",
+            "2026-06-01",
+            None,
+            "The TV contract begins on 1 June 2026",
+        ),
+    ));
+    all.push(named(
+        "tv",
+        fact("duration", "24", Some("months"), "a term of 24 months"),
+    ));
+    let found = check_docs(vec![doc("a.txt", all)], &[("a.txt", &text)], TODAY);
+    found.into_iter().find(|o| o.id == "tv").unwrap()
+}
+
+#[test]
+fn a_renewal_of_one_contract_does_not_hide_that_of_another_one() {
+    let renews = |quote: &str| vec![fact("auto_renews", "true", None, quote)];
+    for (first, second, quote) in [
+        (
+            "It renews automatically.",
+            "It renews automatically.",
+            "It renews automatically",
+        ),
+        (
+            "The internet contract renews automatically.",
+            "The TV contract will be extended by a year unless you cancel.",
+            "The internet contract renews automatically",
+        ),
+        // One sentence for both.
+        (
+            "",
+            "Both contracts renew automatically.",
+            "Both contracts renew automatically",
+        ),
+        (
+            "",
+            "All services renew automatically.",
+            "All services renew automatically",
+        ),
+        (
+            "",
+            "Each contract renews automatically.",
+            "Each contract renews automatically",
+        ),
+    ] {
+        let o = second_contract(first, second, renews(quote));
+        assert_eq!(o.status, Status::Check, "{first} {second}: {o:?}");
+        assert!(renewal_note(&o), "{second}: {:?}", o.notes);
+    }
+    // Only the first one renews.
+    for second in [
+        "",
+        "It does not renew automatically.",
+        "All prices include tax.",
+    ] {
+        let first = "The internet contract renews automatically each year.";
+        let o = second_contract(
+            first,
+            second,
+            renews("The internet contract renews automatically"),
+        );
+        assert_eq!(o.status, Status::Ready, "{second}: {o:?}");
+        assert_eq!(o.date, Some(date(2028, 5, 31)), "{second}");
+    }
+}
+
+#[test]
+fn a_notice_period_of_one_contract_does_not_hide_that_of_another_one() {
+    let notice = |quote: &str| vec![fact("notice_period", "30", Some("days"), quote)];
+    let own = "You must give 30 days' notice before the end of the term";
+    let noted = |o: &Outcome| {
+        o.notes
+            .iter()
+            .any(|n| n.contains("notice period that wasn't"))
+    };
+    for (first, second, quote) in [
+        (
+            "You must give 30 days' notice before the end of the term.",
+            "You must give 30 days' notice before the end of the term.",
+            own,
+        ),
+        (
+            "You must give 30 days' notice before the end of the term.",
+            "To cancel TV, you have to give 30 days' notice.",
+            own,
+        ),
+        (
+            "",
+            "Both contracts need 30 days' notice to cancel.",
+            "Both contracts need 30 days' notice to cancel",
+        ),
+    ] {
+        let o = second_contract(first, second, notice(quote));
+        assert_eq!(o.status, Status::Check, "{second}: {o:?}");
+        assert!(noted(&o), "{second}: {:?}", o.notes);
+    }
+    let first = "You must give 30 days' notice before the end of the term.";
+    for second in ["", "All prices include tax."] {
+        let o = second_contract(first, second, notice(own));
+        assert_eq!(o.status, Status::Ready, "{second}: {o:?}");
+        assert_eq!(o.date, Some(date(2028, 5, 31)), "{second}");
+    }
+}
