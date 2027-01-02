@@ -82,6 +82,11 @@ impl Checked {
         })
     }
 
+    #[cfg(test)]
+    pub fn was_searched(&self) -> bool {
+        self.analysis.get().is_some()
+    }
+
     pub fn language(&self) -> Option<&'static Language> {
         self.language
     }
