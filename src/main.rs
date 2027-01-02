@@ -7,6 +7,7 @@ use lastsafeday::answers::{self, Answer};
 use lastsafeday::facts::{FactType, FactsFile};
 use lastsafeday::folder::{self, quietly};
 use lastsafeday::{added, ai, check, dates::show, demo, output, read, scan, web};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// Finds the last safe day to act in your paperwork.
@@ -98,6 +99,14 @@ enum Command {
         /// The port that Ollama uses on this computer.
         #[arg(long, default_value_t = ai::PORT)]
         port: u16,
+        /// Where the page listens, such as 0.0.0.0:8080 in a container.
+        ///
+        /// Other computers may then reach it. It has no login and no encryption.
+        #[arg(long, value_name = "ADDRESS:PORT")]
+        listen: Option<SocketAddr>,
+        /// The name and port that the browser uses, if they are other ones than in --listen.
+        #[arg(long, value_name = "NAME:PORT", value_parser = web::parse_host)]
+        host: Option<String>,
         /// Use this date as today (YYYY-MM-DD).
         #[arg(long)]
         today: Option<Date>,
@@ -268,6 +277,8 @@ fn main() -> Result<()> {
             no_browser,
             model,
             port,
+            listen,
+            host,
             today,
         } => {
             anyhow::ensure!(folder.is_dir(), "{} isn't a folder", folder.display());
@@ -275,7 +286,10 @@ fn main() -> Result<()> {
             // Asked for each page, because the program can run past midnight.
             now(today)?;
             let today = Box::new(move || today.unwrap_or_else(day));
-            web::serve(folder, today, model, port, |address| {
+            let mut place = web::Place::default();
+            place.listen = listen.unwrap_or(place.listen);
+            place.host = host;
+            web::serve(folder, today, model, port, place, |address| {
                 println!("Your deadlines: {address}\nPress Ctrl+C to stop.");
                 if !no_browser && web::browse(address).is_err() {
                     println!("The browser didn't open. Copy the address into it.");
@@ -314,6 +328,7 @@ fn without_terminal() -> Result<()> {
             Box::new(day),
             ai::DEFAULT_MODEL.into(),
             ai::PORT,
+            web::Place::default(),
             shown,
         )
     });
