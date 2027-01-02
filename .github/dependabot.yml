@@ -8,8 +8,18 @@ updates:
     cooldown:
       default-days: 7
     groups:
+      # What the program reads in a document depends on these. Before an update, compare the text of many files.
+      documents:
+        patterns: ["pdf_oxide", "quick-xml"]
       cargo:
         patterns: ["*"]
+    ignore:
+      # Reads some good English PDFs as nonsense, and loses text in others.
+      - dependency-name: pdf_oxide
+        versions: ["0.3.80"]
+      # Our pdf_oxide still needs 0.42, so there would be two of them.
+      - dependency-name: quick-xml
+        versions: ["0.43.0"]
   - package-ecosystem: docker
     directory: /
     schedule:
