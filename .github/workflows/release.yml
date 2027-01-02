@@ -32,7 +32,7 @@ jobs:
             [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "The tag isn't v$version"; exit 1; }
             git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "The tag isn't on main"; exit 1; }
           fi
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-about@0.9.3
       # Fails if a dependency has a licence that isn't in about.toml.
