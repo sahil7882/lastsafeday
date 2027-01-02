@@ -51,7 +51,7 @@ jobs:
       - name: The container, if its files changed
         if: runner.os == 'Linux'
         run: |
-          if git diff --quiet HEAD^1 -- Dockerfile .dockerignore tests/docker.sh .github/workflows/ci.yml; then
+          if git diff --quiet HEAD^1 -- Dockerfile .dockerignore compose.yaml tests/docker.sh .github/workflows/ci.yml; then
             echo "Nothing changed"
             exit 0
           fi

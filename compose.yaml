@@ -1,0 +1,58 @@
+# The page, together with Ollama, whose model reads your documents on this computer.
+#
+# 1. Write a file named .env next to this one, with your folder and your time zone:
+#
+#      DOCUMENTS=/srv/contracts
+#      TZ=Europe/Berlin
+#
+#    On Linux, add a line with what `id -u` and `id -g` print, so that the files are yours:
+#
+#      OWNER=1000:1000
+#
+# 2. Get the model. This is needed only once, and downloads about 3.4 GB:
+#
+#      docker compose run --rm get-model
+#
+# 3. Start it, and open the address that it prints. Press Ctrl+C to stop:
+#
+#      docker compose up
+#
+# Without a graphics card, reading one document can take several minutes.
+
+services:
+  lastsafeday:
+    build: .
+    command: open . --no-browser --listen 0.0.0.0:8080 --ollama ollama:11434
+    init: true
+    read_only: true
+    user: ${OWNER:-65532:65532}
+    environment:
+      TZ: ${TZ:?Set it in the file .env, such as TZ=Europe/Berlin}
+    volumes:
+      - ${DOCUMENTS:?Set it in the file .env to the folder with your documents}:/documents
+    # Keep the 127.0.0.1. Without it, other computers can reach the page, which has no login and no encryption.
+    ports:
+      - 127.0.0.1:8080:8080
+    networks: [default, inside]
+    depends_on: [ollama]
+
+  # Gets the documents, so it can't reach the internet.
+  ollama: &ollama
+    image: ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
+    volumes:
+      - models:/root/.ollama
+    networks: [inside]
+
+  # Can reach the internet, but never gets a document.
+  get-model:
+    <<: *ollama
+    profiles: [setup]
+    networks: [default]
+    entrypoint: [sh, -c, "ollama serve 2> /dev/null & until ollama list > /dev/null 2>&1; do sleep 1; done; ollama pull qwen3.5:4b"]
+
+networks:
+  inside:
+    internal: true
+
+volumes:
+  models:

@@ -3,7 +3,7 @@
 
 #![expect(clippy::unwrap_used, reason = "a test, but without the usual runner")]
 
-use lastsafeday::{demo, web};
+use lastsafeday::{ai, demo, web};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,7 +16,13 @@ fn main() {
     std::fs::create_dir_all(&parent).unwrap();
     let facts = demo::write(&parent).unwrap();
     let folder = facts.parent().map(Into::into);
-    let server = web::start(folder, Box::new(|| demo::TODAY), String::new(), 9).unwrap();
+    let server = web::start(
+        folder,
+        Box::new(|| demo::TODAY),
+        String::new(),
+        ai::Address::here(9),
+    )
+    .unwrap();
     let address = server.address.clone();
 
     let mut context = lastsafeday_desktop::context();

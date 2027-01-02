@@ -10,7 +10,7 @@ mod online;
 mod service;
 
 pub use form::{Reading, parse};
-pub use ollama::{DEFAULT_MODEL, Ollama, PORT};
+pub use ollama::{Address, DEFAULT_MODEL, Ollama, PORT};
 pub use online::Online;
 pub use service::Service;
 

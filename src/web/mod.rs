@@ -79,9 +79,9 @@ struct App {
     /// What the browser has to send as the host, such as "127.0.0.1:50123".
     host: String,
     today: Box<dyn Fn() -> Date + Send + Sync>,
-    /// The model that reads documents, and the port of Ollama.
+    /// The model that reads documents, and where Ollama runs.
     model: String,
-    port: u16,
+    ollama: ai::Address,
     reading: Reading,
     /// What happened to the documents that were added last.
     added: Mutex<Option<upload::Added>>,
@@ -154,11 +154,11 @@ pub fn serve(
     folder: Option<PathBuf>,
     today: Box<dyn Fn() -> Date + Send + Sync>,
     model: String,
-    port: u16,
+    ollama: ai::Address,
     place: Place,
     ready: impl FnOnce(&str),
 ) -> Result<()> {
-    let (runtime, listener, app) = prepare(folder, today, model, port, place)?;
+    let (runtime, listener, app) = prepare(folder, today, model, ollama, place)?;
     ready(&app.address());
     runtime.block_on(async { axum::serve(listener, routes(app)).await })?;
     Ok(())
@@ -178,9 +178,9 @@ pub fn start(
     folder: Option<PathBuf>,
     today: Box<dyn Fn() -> Date + Send + Sync>,
     model: String,
-    port: u16,
+    ollama: ai::Address,
 ) -> Result<Server> {
-    let (runtime, listener, app) = prepare(folder, today, model, port, Place::default())?;
+    let (runtime, listener, app) = prepare(folder, today, model, ollama, Place::default())?;
     let address = first_page(&app.address());
     let (stop, stopped) = oneshot::channel();
     let shown = Arc::clone(&app);
@@ -219,7 +219,7 @@ fn prepare(
     folder: Option<PathBuf>,
     today: Box<dyn Fn() -> Date + Send + Sync>,
     model: String,
-    port: u16,
+    ollama: ai::Address,
     place: Place,
 ) -> Result<(Runtime, TcpListener, Arc<App>)> {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -238,7 +238,7 @@ fn prepare(
         host: place.host.unwrap_or_else(|| listens.to_string()),
         today,
         model,
-        port,
+        ollama,
         reading: Reading::default(),
         added: Mutex::new(None),
         key_problem: Mutex::default(),
@@ -709,7 +709,7 @@ mod tests {
     fn the_page_ends_with_the_app() {
         let today = Box::new(|| crate::demo::TODAY);
         let folder = Some(std::env::temp_dir());
-        let server = start(folder, today, String::new(), 9).unwrap();
+        let server = start(folder, today, String::new(), ai::Address::here(9)).unwrap();
         let host = server.address.split('/').nth(2).unwrap().to_string();
 
         // The browser keeps its connection, which must not hold up the end.
@@ -748,7 +748,13 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_secs(3));
             crate::demo::TODAY
         });
-        let server = start(Some(std::env::temp_dir()), today, String::new(), 9).unwrap();
+        let server = start(
+            Some(std::env::temp_dir()),
+            today,
+            String::new(),
+            ai::Address::here(9),
+        )
+        .unwrap();
         let (host, path) = server.address["http://".len()..].split_once('/').unwrap();
         let ask = |path: &str| {
             let mut browser = TcpStream::connect(host).unwrap();
@@ -780,7 +786,7 @@ mod tests {
         let folder = crate::demo::write(&parent).unwrap();
         let folder = folder.parent().map(Path::to_path_buf);
         let today = Box::new(|| crate::demo::TODAY);
-        let server = start(folder, today, "none".into(), port).unwrap();
+        let server = start(folder, today, "none".into(), ai::Address::here(port)).unwrap();
         assert!(!server.is_reading());
 
         let all = serde_json::from_str(r#"{"all": "1"}"#).unwrap();

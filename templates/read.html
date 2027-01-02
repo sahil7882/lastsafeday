@@ -33,7 +33,7 @@
 {% call everything() %}{% endcall %}
 {% else %}
 {% if known && new < files.len() %}<p>Only new and changed documents are read. The others keep their results.</p>{% endif %}
-<p>The model {{ model }} reads them on this computer with Ollama. Nothing is sent anywhere. One document takes between
+<p>{% if let Some(at) = elsewhere %}The model {{ model }} reads them with Ollama at {{ at }}. They are sent there, and nowhere else.{% else %}The model {{ model }} reads them on this computer with Ollama. Nothing is sent anywhere.{% endif %} One document takes between
 20 seconds and a few minutes.</p>
 {% if replaces && !known %}<p>This replaces the current results. Your answers and reminders stay. A copy of the old facts is kept.</p>{% endif %}
 <form method="post" action="read/start"><button class="primary">Read {{ new }} document{% if new != 1 %}s{% endif %}</button></form>
