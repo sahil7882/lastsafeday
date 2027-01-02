@@ -34,7 +34,12 @@ fn main() {
 fn show(app: &App) -> anyhow::Result<()> {
     // Asked for each page, because the window can stay open past midnight.
     let today = Box::new(|| jiff::ZonedDateTime::now().date());
-    let server = web::start(None, today, ai::DEFAULT_MODEL.into(), ai::PORT)?;
+    let server = web::start(
+        None,
+        today,
+        ai::DEFAULT_MODEL.into(),
+        ai::Address::here(ai::PORT),
+    )?;
     let window = open(app, &server.address)?;
     // The window keeps the server, so both end together.
     guard_reading(&window, move || server.is_reading(), close_anyway);

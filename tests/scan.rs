@@ -32,9 +32,13 @@ impl Folder {
         std::fs::read_to_string(self.0.join(name)).unwrap()
     }
     fn scan(&self, port: u16, more: &[&str]) -> (bool, String) {
+        let port = port.to_string();
+        self.scan_with(&[&["--port", &port], more].concat())
+    }
+    fn scan_with(&self, more: &[&str]) -> (bool, String) {
         let out = Command::new(env!("CARGO_BIN_EXE_lastsafeday"))
             .current_dir(&self.0)
-            .args(["scan", "--today", "2026-12-10", "--port", &port.to_string()])
+            .args(["scan", "--today", "2026-12-10"])
             .args(more)
             // Documents must not go through a proxy.
             .env("HTTP_PROXY", "http://127.0.0.1:9")
@@ -128,6 +132,34 @@ fn documents_are_read_checked_and_saved() {
             .unwrap()
             .contains(GYM)
     );
+}
+
+#[test]
+fn ollama_can_run_somewhere_else() {
+    let f = Folder::new("elsewhere");
+    f.file("gym.txt", GYM);
+    let (port, requests) = ollama(vec![("GYM", gym())]);
+
+    // It says where the documents go, and nothing changes when nobody is there.
+    let (ok, text) = f.scan_with(&["--ollama", "ollama.invalid:11434"]);
+    assert!(
+        !ok && text.contains("sent to Ollama at ollama.invalid:11434"),
+        "{text}"
+    );
+    assert!(
+        text.contains("can't reach Ollama at ollama.invalid:11434"),
+        "{text}"
+    );
+    assert!(!f.0.join("facts.json").exists());
+
+    // Which of the two counts would be a guess.
+    let (ok, text) = f.scan(port, &["--ollama", "ollama.invalid:11434"]);
+    assert!(!ok && text.contains("cannot be used with"), "{text}");
+    assert!(requests.lock().unwrap().is_empty());
+
+    let (ok, text) = f.scan_with(&["--ollama", &format!("localhost:{port}")]);
+    assert!(ok && text.contains("cancel by 30 Dec 2026"), "{text}");
+    assert!(!text.contains("sent to Ollama"), "{text}");
 }
 
 #[test]

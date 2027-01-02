@@ -37,6 +37,8 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
 - **A document can't fake a line in the terminal:** a line break in its title could look like another result.
 - **In a container:** the `Dockerfile` is for people who use Docker, with the page and the terminal commands. Its first lines say how to
   start it. For this, `open` has the new options `--listen` and `--host`. Without them, only your computer can open the page, as before.
+- **Ollama at another address:** `scan` and `open` have the new option `--ollama NAME:PORT`. Documents are then sent there, and the
+  program says so. `compose.yaml` starts the page together with Ollama, which can't reach the internet there.
 - **Never the wrong "today":** if the program can't find out your time zone, as in many containers, it stops and says how to set it.
   Before, it used UTC without a word, which can be a day off.
 - **Building from source needs the name of the program:** add `lastsafeday` to the end of the `cargo install` command, as the README

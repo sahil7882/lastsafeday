@@ -9,12 +9,12 @@
 <p>Fix the file, then load this page again.</p>
 {% else if !read && top.badge.is_empty() %}
 <h1>Find out what to do, and by when</h1>
-<p>Add your contracts, warranties and IDs to the folder “{{ top.folder }}”. A model on this computer reads them. Nothing is sent anywhere, unless you choose an online service for it.</p>
+<p>Add your contracts, warranties and IDs to the folder “{{ top.folder }}”. {% if let Some(at) = elsewhere %}A model reads them. For that, they are sent to Ollama at {{ at }}, and nowhere else unless you choose an online service.{% else %}A model on this computer reads them. Nothing is sent anywhere, unless you choose an online service for it.{% endif %}</p>
 <p><a class="primary" href="{{ top.root }}read">Add documents</a></p>
 <p>You can also <a href="{{ top.root }}add" data-popup>add a reminder yourself</a>.</p>
 {% else if !read %}
 <h1>Find out what to do, and by when</h1>
-<p>Your contracts, warranties and IDs in the folder “{{ top.folder }}” haven't been read yet. A model on this computer can read them. Nothing is sent anywhere, unless you choose an online service for it.</p>
+<p>Your contracts, warranties and IDs in the folder “{{ top.folder }}” haven't been read yet. {% if let Some(at) = elsewhere %}A model can read them. For that, they are sent to Ollama at {{ at }}, and nowhere else unless you choose an online service.{% else %}A model on this computer can read them. Nothing is sent anywhere, unless you choose an online service for it.{% endif %}</p>
 <p><a class="primary" href="{{ top.root }}read">Read documents</a></p>
 <p>Or ask Claude Code with the lastsafeday plugin, and load this page again. You can also <a href="{{ top.root }}add" data-popup>add a reminder yourself</a>.</p>
 {% else %}
