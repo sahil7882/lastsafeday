@@ -112,7 +112,16 @@ pub fn run(
         .iter()
         .map(|d| Checked::new(read(&d.file), &d.language))
         .collect();
-    let groups = group::build(docs, &checked, answers);
+    results(docs, &checked, answers, today)
+}
+
+fn results(
+    docs: &[Document],
+    checked: &[Checked],
+    answers: &[Answer],
+    today: Date,
+) -> Vec<Outcome> {
+    let groups = group::build(docs, checked, answers);
     let mixed: Vec<bool> = (0..groups.len())
         .map(|i| group::mixed_up(&groups, i))
         .collect();
@@ -122,7 +131,7 @@ pub fn run(
         let c = Calculator {
             g,
             docs,
-            checked: &checked,
+            checked,
             groups: &groups,
             today,
             mixed: mixed[i],
@@ -227,4 +236,35 @@ pub fn obligations(input: &FactsFile) -> Vec<(&Document, String)> {
     let docs = &input.documents;
     let groups = group::outline(docs);
     groups.into_iter().map(|g| (&docs[g.root], g.id)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::read::Content;
+
+    #[test]
+    fn a_document_without_facts_is_not_searched() {
+        // A book in the same folder would take seconds.
+        let searched = |facts: &str| {
+            let text = format!(
+                r#"{{"documents": [{{"file": "a.txt", "kind": "contract", "title": "A", "language": "en", "facts": [{facts}]}}]}}"#
+            );
+            let input: FactsFile = serde_json::from_str(&text).unwrap();
+            let source = Source {
+                content: Content::Text(vec!["It ends on 1 May 2027.".into()]),
+                paged: false,
+                scanned: vec![],
+                unsure: vec![],
+            };
+            let checked = [Checked::new(source, "en")];
+            let found = results(&input.documents, &checked, &[], crate::demo::TODAY);
+            assert_eq!(found.len(), 1);
+            checked[0].was_searched()
+        };
+        assert!(!searched(""));
+        assert!(searched(
+            r#"{"obligation_id": "a", "type": "end_date", "value": "2027-05-01", "quote": "ends on 1 May 2027"}"#
+        ));
+    }
 }

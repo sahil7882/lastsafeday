@@ -745,7 +745,7 @@ mod tests {
         let (busy, is_busy) = std::sync::mpsc::channel();
         let today = Box::new(move || {
             busy.send(()).unwrap();
-            std::thread::sleep(std::time::Duration::from_secs(3));
+            std::thread::sleep(std::time::Duration::from_secs(60));
             crate::demo::TODAY
         });
         let server = start(Some(std::env::temp_dir()), today, String::new(), 9).unwrap();
@@ -767,7 +767,8 @@ mod tests {
             assert_eq!(&reply, b"HTTP/1.1 200", "{page}");
         }
         drop(server);
-        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+        // Far less than the minute, but enough for a busy computer.
+        assert!(start.elapsed() < std::time::Duration::from_secs(20));
     }
 
     #[test]
