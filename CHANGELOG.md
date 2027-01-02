@@ -28,6 +28,8 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
   listed as not read. Save them as PDF. The temporary files that Word makes while a document is open are left out.
 - **Fixed wrong READY dates for Word files:** headers and footers are now read. If a file has hidden text, its results are
   CHECK.
+- **Fixed wrong READY dates for two contracts in one document:** if both renew or need notice, but the AI reported that for only one of
+  them, the other one is now CHECK.
 - **Fixed deadlines that could disappear in a calendar:** some events in the calendar file shared an id, for example from
   documents in folders with long names, and a calendar app may keep only one of them. The ids are new, so if you imported the file
   before, delete those events first. Otherwise you see them twice.

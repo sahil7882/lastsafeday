@@ -17,7 +17,8 @@ pub static ENGLISH: Language = Language {
     goes_on: |before| GOES_ON.is_match(before),
     changes_another: |text| CHANGE.is_match(text),
     analyze,
-    may_renew,
+    renewals,
+    about_several,
     auto_renews,
     anchor,
     anchor_is_for_notice,
@@ -639,7 +640,7 @@ pub fn analyze(text: &str) -> Analysis {
     Analysis {
         dates,
         periods,
-        may_renew: may_renew(text),
+        renewals: renewals(text),
     }
 }
 
@@ -652,10 +653,10 @@ fn auto_renews(text: &str) -> Option<bool> {
     (RENEWS_ITSELF.is_match(text) && !RENEWS_MAYBE.is_match(text)).then_some(true)
 }
 
-fn may_renew(text: &str) -> bool {
+fn renewals(text: &str) -> Vec<Range<usize>> {
     let said = RENEWAL_SAID.find_iter(text).map(|m| (m, true));
     let words = RENEWAL_WORD.find_iter(text).map(|m| (m, false));
-    said.chain(words).any(|(m, clear)| {
+    let may_renew = |(m, clear): &(regex::Match<'_>, bool)| {
         let s = sentence(text, &m.range());
         let whole = &text[s.clone()];
         if RENEWAL_UNWANTED.is_match(whole) {
@@ -664,8 +665,23 @@ fn may_renew(text: &str) -> bool {
         if negated(text, s.start, m.start()) {
             return RENEWS_UNLESS.is_match(whole);
         }
-        clear || RENEWAL_BY_ITSELF.is_match(whole)
-    })
+        *clear || RENEWAL_BY_ITSELF.is_match(whole)
+    };
+    said.chain(words)
+        .filter(may_renew)
+        .map(|(m, _)| m.range())
+        .collect()
+}
+
+static SEVERAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\b(both|either|(each|every|all|any) (one )?(of )?(the |these |your |our )?(contract|agreement|service|subscription|plan|polic|membership|cover|product|package|warrant|guarantee|term\b)|(contracts|agreements|services|subscriptions|plans|policies|memberships|packages|warranties|guarantees)\b)",
+    )
+    .expect("valid pattern")
+});
+
+fn about_several(sentence: &str) -> bool {
+    SEVERAL.is_match(sentence)
 }
 
 fn anchor(text: &str) -> Option<Anchor> {
@@ -740,6 +756,26 @@ mod tests {
             .into_iter()
             .map(|p| (p.period, p.class))
             .collect()
+    }
+
+    #[test]
+    fn sentences_about_more_than_one_contract() {
+        for t in [
+            "Both renew automatically",
+            "Either contract can be cancelled with 30 days' notice",
+            "Each of the services renews by itself",
+            "Every policy is extended by a year",
+            "Our subscriptions renew until you cancel",
+        ] {
+            assert!(about_several(t), "{t}");
+        }
+        for t in [
+            "The contract renews each year",
+            "The service ends after any breach",
+            "The contract renews for all members",
+        ] {
+            assert!(!about_several(t), "{t}");
+        }
     }
 
     #[test]
