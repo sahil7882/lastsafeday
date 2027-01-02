@@ -249,6 +249,30 @@ re!(
     ENDING_IT,
     r"\b(?:notice|notify|cancel\w*|terminat\w*|(?:end|leave|stop) (?:it|(?:the|this|your) (?:rental|contract|agreement|membership|subscription|policy|tenancy|lease|service)))\b"
 );
+// "Leave at the end of the month", if the sentence is about notice.
+re!(
+    LEAVING,
+    r"\b(?:leave|move out|vacate|(?:it|contract|agreement|membership|subscription|policy|tenancy|lease|rental|service) (?:(?:will|then|only|always) )*(?:ends?|stops?|expires?))\b"
+);
+// "Tell us 30 days before", but not "call us at any time".
+re!(
+    TELLING,
+    r"\b(?:tell|inform|write|contact|advise|let (?:us|the \w+) know)\b"
+);
+// What else has a day in a contract. "The rent contract" is the contract.
+re!(
+    MONEY,
+    r"\b(?:rents?|pays?|paying|paid|payable|payments?|due|fees?|deposits?|price\w*|instal\w*|invoice\w*|charge[sd]?)\b"
+);
+re!(
+    NEXT_PART,
+    r"[,;:]\s|\s[-\x{2013}\x{2014}]\s|\b(?:and|but|while|whereas|so|if|unless|because|since|when|where|which)\b"
+);
+// Nothing of its own before the place, as in "in writing, to the end of a month".
+re!(
+    GOES_WITH_OTHER,
+    r"^\W*(?:(?:and|but|only|always|just|in writing|by (?:e-?mail|post|letter)|with effect|effective|ending|expiring|counted|again|namely|that is|at least)\s+)*(?:(?:to|at|by|before|from|until|for|on|as of|with|of|by giving)\s+)?(?:(?:the|a|an|at least)\s+)*$"
+);
 re!(
     COUNTED_FROM,
     r"^,? (?:from|after|starting (?:on|from)|beginning (?:on|from)) (?:the |your )?(?:(?P<purchase>date of purchase|purchase date|day of purchase|purchase)|(?P<start>start date|start of the (?:contract|term|policy|agreement|membership)))[.,;]?$"
@@ -363,6 +387,46 @@ fn negated(text: &str, from: usize, cue: usize) -> bool {
         .take(4)
         .collect::<Vec<_>>();
     tail.iter().any(|w| NEGATION.is_match(w))
+}
+
+/// The part of the sentence that says what the words at a place are about: "the rent is
+/// due at the end of the month" in "you must give notice, and the rent is due at the …".
+/// None if that could be the part before it or the one after it.
+fn own_part(text: &str, at: &Range<usize>) -> Option<Range<usize>> {
+    let s = sentence(text, at);
+    let mut start = s.start;
+    let mut earlier = Vec::new();
+    for m in NEXT_PART.find_iter(&text[s.start..at.start]) {
+        earlier.push(start);
+        start = s.start + m.end();
+    }
+    let mut ends = NEXT_PART
+        .find_iter(&text[at.end..s.end])
+        .map(|m| at.end + m.start());
+    let end = ends.next().unwrap_or(s.end);
+    let alone = |from: usize| GOES_WITH_OTHER.is_match(&text[from..at.start]);
+    if !alone(start) || ENDING_IT.is_match(&text[at.end..end]) {
+        return Some(start..end);
+    }
+    while alone(start)
+        && let Some(before) = earlier.pop()
+    {
+        start = before;
+    }
+    let next = end..ends.next().unwrap_or(s.end);
+    if alone(start) {
+        // "At any time, you can cancel".
+        return Some(start..next.end);
+    }
+    // "…, at the end of the month, the rent is due". After "and" comes something new.
+    let after = text[next].strip_prefix(',').unwrap_or_default();
+    let after = after.trim_matches(|c: char| !c.is_alphanumeric());
+    let more = !after.is_empty()
+        && !GOES_WITH_OTHER.is_match(&format!("{after} "))
+        && ![&*ENDING_IT, &*LEAVING, &*TELLING]
+            .iter()
+            .any(|re| re.is_match(after));
+    (!more).then_some(start..end)
 }
 
 const NEAR: usize = 60;
@@ -515,7 +579,14 @@ fn classify_period(text: &str, span: &Range<usize>) -> Option<(PeriodClass, Rang
     };
     let at_least = AT_LEAST_BEFORE.is_match(front);
     let about = ABOUT_BEFORE.is_match(front) && !at_least || ABOUT_AFTER.is_match(after);
+    // "Cancel at any time, and the rent is payable 7 days in advance".
+    let something_else = || {
+        let own = own_part(text, span).map_or("", |p| &text[p]);
+        let said = CANCEL_WORDS.is_match(own) || TELLING.is_match(own);
+        MONEY.is_match(own) || BEFORE_AFTER.is_match(after) && !said
+    };
     let unsure = match class {
+        PeriodClass::Notice if !NOTICE_AFTER.is_match(after) && something_else() => true,
         // "At least 60 days' notice" does mean 60 days.
         PeriodClass::Notice => [&*SPECIAL_CASE, &*THEIR_NOTICE, &*GIVEN]
             .iter()
@@ -716,7 +787,14 @@ fn anchor_is_for_notice(text: &str, part: &Range<usize>) -> bool {
         .flat_map(|re| re.find_iter(&text[part.clone()]))
         .map(|m| part.start + m.start()..part.start + m.end())
         .peekable();
-    found.peek().is_some() && found.all(|m| ENDING_IT.is_match(&text[sentence(text, &m)]))
+    found.peek().is_some()
+        && found.all(|m| {
+            let own = own_part(text, &m).map_or("", |p| &text[p]);
+            let telling = TELLING.is_match(own) && !ANCHOR_ANY.is_match(&text[m.clone()]);
+            ENDING_IT.is_match(&text[sentence(text, &m)])
+                && (ENDING_IT.is_match(own) || LEAVING.is_match(own) || telling)
+                && !MONEY.is_match(own)
+        })
 }
 
 fn length_from(text: &str) -> Option<(Period, DateClass)> {

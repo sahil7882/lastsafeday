@@ -30,6 +30,8 @@ What changes for people who use lastsafeday. Before 1.0, a new middle number can
   CHECK.
 - **Fixed wrong READY dates for two contracts in one document:** if both renew or need notice, but the AI reported that for only one of
   them, the other one is now CHECK.
+- **Fixed wrong READY dates when one sentence is about notice and something else:** in "rent is due at the end of the month and you
+  must give 30 days' notice", the end of the month is no longer taken as what the notice counts back to. The result is CHECK.
 - **Fixed deadlines that could disappear in a calendar:** some events in the calendar file shared an id, for example from
   documents in folders with long names, and a calendar app may keep only one of them. The ids are new, so if you imported the file
   before, delete those events first. Otherwise you see them twice.
