@@ -3,8 +3,9 @@
 //! It can save the user's answers, and read the documents again.
 //!
 //! Other programs and websites on this computer must not be able to read the
-//! documents through it. So it listens only on this computer, every address
-//! contains a new secret, and requests under another host name are refused.
+//! documents through it. So it listens only on this computer, unless someone asks for
+//! more as a container needs it, every address contains a new secret, and requests
+//! under another host name are refused.
 
 mod by_hand;
 mod calendar;
@@ -32,6 +33,7 @@ use jiff::civil::Date;
 use question::Sent;
 use reading::Reading;
 use serde::Deserialize;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::SystemTime;
@@ -110,6 +112,42 @@ struct Results {
 /// The day, and the size and time of every file that the results depend on.
 type Stamp = (Date, Vec<Option<(u64, SystemTime)>>);
 
+/// Where the page is. Only a container needs another place than the usual one.
+#[derive(Debug)]
+pub struct Place {
+    pub listen: SocketAddr,
+    /// What the browser uses, if that is something else, such as "localhost:8080".
+    pub host: Option<String>,
+}
+
+impl Default for Place {
+    /// Only for this computer, on a port that is free.
+    fn default() -> Self {
+        Self {
+            listen: (Ipv4Addr::LOCALHOST, 0).into(),
+            host: None,
+        }
+    }
+}
+
+/// A browser can't open the address that stands for all of them.
+fn reached_at(mut listens: SocketAddr) -> SocketAddr {
+    if listens.ip().is_unspecified() {
+        listens.set_ip(Ipv4Addr::LOCALHOST.into());
+    }
+    listens
+}
+
+/// A name and a port, as browsers send them.
+pub fn parse_host(text: &str) -> Result<String> {
+    let allowed = |c: char| c.is_ascii_alphanumeric() || ".-:[]".contains(c);
+    anyhow::ensure!(
+        !text.is_empty() && text.chars().all(allowed),
+        "use only the name and the port, such as localhost:8080"
+    );
+    Ok(text.to_ascii_lowercase())
+}
+
 /// Shows the page until the program is stopped. `ready` gets its address. Without
 /// a folder, it starts with the one that was chosen last, or asks for one.
 pub fn serve(
@@ -117,9 +155,10 @@ pub fn serve(
     today: Box<dyn Fn() -> Date + Send + Sync>,
     model: String,
     port: u16,
+    place: Place,
     ready: impl FnOnce(&str),
 ) -> Result<()> {
-    let (runtime, listener, app) = prepare(folder, today, model, port)?;
+    let (runtime, listener, app) = prepare(folder, today, model, port, place)?;
     ready(&app.address());
     runtime.block_on(async { axum::serve(listener, routes(app)).await })?;
     Ok(())
@@ -141,7 +180,7 @@ pub fn start(
     model: String,
     port: u16,
 ) -> Result<Server> {
-    let (runtime, listener, app) = prepare(folder, today, model, port)?;
+    let (runtime, listener, app) = prepare(folder, today, model, port, Place::default())?;
     let address = first_page(&app.address());
     let (stop, stopped) = oneshot::channel();
     let shown = Arc::clone(&app);
@@ -181,20 +220,22 @@ fn prepare(
     today: Box<dyn Fn() -> Date + Send + Sync>,
     model: String,
     port: u16,
+    place: Place,
 ) -> Result<(Runtime, TcpListener, Arc<App>)> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     let listener = runtime
-        .block_on(TcpListener::bind(("127.0.0.1", 0)))
-        .context("can't open a port on this computer")?;
+        .block_on(TcpListener::bind(place.listen))
+        .with_context(|| format!("can't open the page at {}", place.listen))?;
+    let listens = reached_at(listener.local_addr()?);
     let app = App {
         open: RwLock::new(Opened {
             folder: folder.or_else(|| choose::recent().into_iter().next()),
             number: 1,
         }),
         secret: secret()?,
-        host: listener.local_addr()?.to_string(),
+        host: place.host.unwrap_or_else(|| listens.to_string()),
         today,
         model,
         port,
@@ -682,6 +723,19 @@ mod tests {
         let limit = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while TcpStream::connect(&host).is_ok() {
             assert!(std::time::Instant::now() < limit, "it never ended");
+        }
+    }
+
+    #[test]
+    fn the_address_can_be_opened() {
+        for (listens, opened) in [
+            ("0.0.0.0:8080", "127.0.0.1:8080"),
+            ("[::]:8080", "127.0.0.1:8080"),
+            ("127.0.0.1:50123", "127.0.0.1:50123"),
+            ("192.168.1.5:8080", "192.168.1.5:8080"),
+        ] {
+            let got = reached_at(listens.parse().unwrap()).to_string();
+            assert_eq!(got, opened, "{listens}");
         }
     }
 
