@@ -49,7 +49,7 @@ enum Command {
     /// Read the documents in a folder with an AI model, on this computer or online.
     ///
     /// On this computer, it needs Ollama (https://ollama.com), and documents aren't sent
-    /// anywhere. The next time, only new and changed documents are read.
+    /// anywhere, unless you give another address with --ollama. The next time, only new and changed documents are read.
     Scan {
         #[arg(default_value = ".")]
         folder: PathBuf,
@@ -69,6 +69,11 @@ enum Command {
         /// The port that Ollama uses on this computer.
         #[arg(long, default_value_t = ai::PORT)]
         port: u16,
+        /// Where Ollama runs, if it isn't this computer, such as ollama:11434 in a container.
+        ///
+        /// Documents are then sent there, without encryption.
+        #[arg(long, value_name = "NAME:PORT", value_parser = ai::Address::parse, conflicts_with = "port")]
+        ollama: Option<ai::Address>,
         /// Use this date as today (YYYY-MM-DD).
         #[arg(long)]
         today: Option<Date>,
@@ -99,6 +104,11 @@ enum Command {
         /// The port that Ollama uses on this computer.
         #[arg(long, default_value_t = ai::PORT)]
         port: u16,
+        /// Where Ollama runs, if it isn't this computer, such as ollama:11434 in a container.
+        ///
+        /// Documents are then sent there, without encryption.
+        #[arg(long, value_name = "NAME:PORT", value_parser = ai::Address::parse, conflicts_with = "port")]
+        ollama: Option<ai::Address>,
         /// Where the page listens, such as 0.0.0.0:8080 in a container.
         ///
         /// Other computers may then reach it. It has no login and no encryption.
@@ -207,6 +217,7 @@ fn main() -> Result<()> {
             model,
             replace,
             port,
+            ollama,
             today,
         } => {
             // A problem has to show up before the reading, which can take long or cost
@@ -244,7 +255,11 @@ fn main() -> Result<()> {
                 Some(Box::new(online))
             } else {
                 let model = model.as_deref().unwrap_or(ai::DEFAULT_MODEL);
-                Some(Box::new(ai::Ollama::connect(port, model)?))
+                let at = ollama.unwrap_or_else(|| ai::Address::here(port));
+                if !at.is_here() {
+                    println!("The documents are sent to Ollama at {at}.");
+                }
+                Some(Box::new(ai::Ollama::connect(&at, model)?))
             };
             let progress = |n: usize, file: &str| {
                 println!("Reading {n} of {new}: {}", output::plain(file));
@@ -277,6 +292,7 @@ fn main() -> Result<()> {
             no_browser,
             model,
             port,
+            ollama,
             listen,
             host,
             today,
@@ -289,7 +305,8 @@ fn main() -> Result<()> {
             let mut place = web::Place::default();
             place.listen = listen.unwrap_or(place.listen);
             place.host = host;
-            web::serve(folder, today, model, port, place, |address| {
+            let ollama = ollama.unwrap_or_else(|| ai::Address::here(port));
+            web::serve(folder, today, model, ollama, place, |address| {
                 println!("Your deadlines: {address}\nPress Ctrl+C to stop.");
                 if !no_browser && web::browse(address).is_err() {
                     println!("The browser didn't open. Copy the address into it.");
@@ -327,7 +344,7 @@ fn without_terminal() -> Result<()> {
             None,
             Box::new(day),
             ai::DEFAULT_MODEL.into(),
-            ai::PORT,
+            ai::Address::here(ai::PORT),
             web::Place::default(),
             shown,
         )

@@ -56,6 +56,8 @@ pub struct Progress {
 struct Page {
     top: Top,
     model: String,
+    /// Where Ollama runs, if documents are sent to another computer for it.
+    elsewhere: Option<String>,
     files: Vec<File>,
     progress: Option<Progress>,
     finished: bool,
@@ -265,7 +267,7 @@ fn read(app: &App, plan: &Plan, online: Option<String>) -> Result<bool> {
             let service = Service::of_model(&model).context("Choose one of the models.")?;
             Some(Box::new(ai::Online::connect(service, &model)?))
         }
-        None => Some(Box::new(ai::Ollama::connect(app.port, &app.model)?)),
+        None => Some(Box::new(ai::Ollama::connect(&app.ollama, &app.model)?)),
     };
     let progress = |n: usize, _: &str| {
         if let State::Running { done, .. } = &mut *app.reading.state() {
@@ -334,6 +336,7 @@ pub fn page(app: &App, look: Chosen) -> Result<String> {
     let mut page = Page {
         top: view::menu(app, look, "documents"),
         model: app.model.clone(),
+        elsewhere: view::elsewhere(app),
         files: vec![],
         progress,
         finished,

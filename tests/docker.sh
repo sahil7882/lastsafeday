@@ -38,4 +38,12 @@ curl -sf -H 'Origin: http://127.0.0.1:18080' -d 'title=Visa&date=2031-05-02' "${
 start=$SECONDS
 docker stop $page > /dev/null
 [ $((SECONDS - start)) -lt 8 ] || fail 'it stops when asked'
+
+# The model gets the documents, so it must have no way out and no open port.
+cd "$(dirname "$0")/.."
+printf 'DOCUMENTS=%s\nTZ=Europe/Berlin\n' "$mount" > "$folder/.env"
+plan=$(docker compose --env-file "$mount/.env" config --format json)
+[ "$(jq -c '[(.services.ollama.networks | keys), .services.ollama.ports, .networks.inside.internal]' <<< "$plan")" = '[["inside"],null,true]' ] ||
+  fail 'Ollama is cut off from the internet'
+[ "$(jq -r '.services.lastsafeday.ports[].host_ip' <<< "$plan")" = 127.0.0.1 ] || fail 'only this computer reaches the page'
 echo ok

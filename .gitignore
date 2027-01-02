@@ -8,3 +8,6 @@ lastsafeday/
 lastsafeday-demo/
 !/skills/lastsafeday/
 facts.json
+
+# The settings for compose.yaml
+.env

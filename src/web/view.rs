@@ -135,6 +135,12 @@ struct Message<'a> {
     problem: Option<&'a str>,
     /// False if the documents weren't read yet.
     read: bool,
+    /// Where Ollama runs, if documents are sent to another computer for it.
+    elsewhere: Option<String>,
+}
+
+pub fn elsewhere(app: &App) -> Option<String> {
+    (!app.ollama.is_here()).then(|| app.ollama.to_string())
 }
 
 /// The page's own words. READY, CHECK and ANSWER are for the terminal.
@@ -191,6 +197,7 @@ pub fn home(app: &App, look: Chosen, r: &Results, month: Option<&str>) -> Result
             top,
             problem: None,
             read,
+            elsewhere: elsewhere(app),
         }
         .render()?);
     }
@@ -353,6 +360,7 @@ pub fn problem(look: Chosen, why: &str) -> Result<String> {
         top,
         problem: Some(why),
         read: true,
+        elsewhere: None,
     }
     .render()?)
 }

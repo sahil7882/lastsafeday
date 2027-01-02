@@ -43,11 +43,12 @@ impl Open {
         Self::start(folder, &[shown], port)
     }
 
-    /// `folder` is also where it keeps the folders that were chosen before.
+    /// `folder` is also where it keeps the folders that were chosen before. Without a port,
+    /// `more` has to say where Ollama is.
     fn start(folder: PathBuf, more: &[std::ffi::OsString], port: u16) -> Self {
         let mut program = Command::new(env!("CARGO_BIN_EXE_lastsafeday"))
             .args(["open", "--no-browser", "--today", "2026-12-10"])
-            .args(["--port", &port.to_string()])
+            .args((port != 0).then(|| format!("--port={port}")))
             .args(more)
             // Never the real password store or service. The same port is used for both.
             .env("LASTSAFEDAY_TEST_PORT", port.to_string())
@@ -1636,6 +1637,26 @@ fn a_container_can_choose_the_port_and_the_address() {
     // A form has to come from there, too.
     let own = format!("http://{}", open.host);
     assert_eq!(open.post("theme", "theme=dark", &own).0, 404);
+}
+
+#[test]
+fn the_page_says_when_documents_go_to_another_computer() {
+    let files = [("one.txt", GUARANTEE)];
+    let near = Open::new(&files, None);
+    for page in ["", "read"] {
+        let page = near.get(page).1;
+        assert!(page.contains("Nothing is sent anywhere"), "{page}");
+    }
+
+    let mut all = vec![near.folder.clone().into_os_string()];
+    all.extend(["--ollama", "ollama.invalid:11434"].map(Into::into));
+    let far = Open::start(near.folder.join("."), &all, 0);
+    for page in ["", "read"] {
+        let page = far.get(page).1;
+        assert!(page.contains("Ollama at ollama.invalid:11434"), "{page}");
+        assert!(!page.contains("Nothing is sent"), "{page}");
+        assert!(!page.contains("on this computer reads"), "{page}");
+    }
 }
 
 #[test]
