@@ -16,7 +16,8 @@ pub static GERMAN: Language = Language {
     goes_on: |before| GOES_ON.is_match(before),
     changes_another: |text| CHANGE.is_match(text),
     analyze,
-    may_renew,
+    renewals,
+    about_several,
     auto_renews,
     anchor,
     anchor_is_for_notice,
@@ -646,7 +647,7 @@ pub fn analyze(text: &str) -> Analysis {
     Analysis {
         dates,
         periods,
-        may_renew: may_renew(text),
+        renewals: renewals(text),
     }
 }
 
@@ -661,14 +662,29 @@ fn auto_renews(text: &str) -> Option<bool> {
     (!RENEWAL_WORDS.is_match(&rest) && !INSTEAD.is_match(text)).then_some(false)
 }
 
-fn may_renew(text: &str) -> bool {
+fn renewals(text: &str) -> Vec<Range<usize>> {
     let said = RENEWAL_SAID.find_iter(text).map(|m| (m, true));
     let named = RENEWAL_WORDS.find_iter(text).map(|m| (m, false));
-    said.chain(named).any(|(m, clear)| {
+    let may_renew = |(m, clear): &(regex::Match<'_>, bool)| {
         let whole = &text[sentence(text, &m.range())];
         let not = auto_renews(whole) == Some(false);
-        !not && (clear || RENEWS_ITSELF.is_match(whole) || CONDITION.is_match(whole))
-    })
+        !not && (*clear || RENEWS_ITSELF.is_match(whole) || CONDITION.is_match(whole))
+    };
+    said.chain(named)
+        .filter(may_renew)
+        .map(|(m, _)| m.range())
+        .collect()
+}
+
+static SEVERAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\b(beide[nrs]?\b|jede[mnrs]? (dieser |der )?\w*(vertrag|verträge|tarif|dienst|leistung|abo|paket|versicherung|garantie)|\w*(verträge|verträgen|tarife|tarifen|dienste|diensten|abos|abonnements|pakete|paketen|versicherungen|garantien|mitgliedschaften)\b)",
+    )
+    .expect("valid pattern")
+});
+
+fn about_several(sentence: &str) -> bool {
+    SEVERAL.is_match(sentence)
 }
 
 fn anchors() -> [(&'static Regex, Anchor); 5] {
@@ -985,6 +1001,25 @@ mod tests {
     }
 
     #[test]
+    fn sentences_about_more_than_one_contract() {
+        for t in [
+            "Beide Verträge verlängern sich automatisch",
+            "Jeder Vertrag verlängert sich um ein Jahr",
+            "Die Kündigungsfrist der Mobilfunkverträge beträgt 30 Tage",
+            "Für beide gilt eine Frist von 30 Tagen",
+        ] {
+            assert!(about_several(t), "{t}");
+        }
+        for t in [
+            "Der Vertrag verlängert sich jedes Jahr",
+            "Jede Partei kann den Vertrag kündigen",
+            "Das Angebot gilt für alle Kunden",
+        ] {
+            assert!(!about_several(t), "{t}");
+        }
+    }
+
+    #[test]
     fn renewal_wording() {
         for t in [
             "Der Vertrag verlängert sich automatisch",
@@ -993,7 +1028,7 @@ mod tests {
             "sofern nicht gekündigt wird, wird der Vertrag automatisch verlängert",
         ] {
             assert_eq!(auto_renews(t), Some(true), "{t}");
-            assert!(may_renew(t), "{t}");
+            assert!(!renewals(t).is_empty(), "{t}");
         }
         for t in [
             "Der Vertrag verlängert sich nicht",
@@ -1004,7 +1039,7 @@ mod tests {
             "Der Vertrag wird nicht verlängert",
         ] {
             assert_eq!(auto_renews(t), Some(false), "{t}");
-            assert!(!may_renew(t), "{t}");
+            assert!(renewals(t).is_empty(), "{t}");
         }
         for t in [
             "Der Vertrag kann verlängert werden",
@@ -1016,7 +1051,7 @@ mod tests {
             assert_eq!(auto_renews(t), None, "{t}");
         }
         // Looser, because it only lowers a result.
-        assert!(may_renew("Danach läuft er auf unbestimmte Zeit"));
+        assert!(!renewals("Danach läuft er auf unbestimmte Zeit").is_empty());
     }
 
     #[test]
